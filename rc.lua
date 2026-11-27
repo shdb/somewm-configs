@@ -11,7 +11,7 @@ beautiful.init(gears.filesystem.get_configuration_dir() .. "themes/shdb/theme.lu
 local naughty         = require("naughty")
 local menubar         = require("menubar")
 local hotkeys_popup   = require("awful.hotkeys_popup").widget
-local xrandr          = require("xrandr")
+--local xrandr          = require("xrandr")
 local shiny           = require("shiny")
 local playerctl       = require("shiny.playerctl")()
 local volume          = require("shiny.volume")()
@@ -325,8 +325,8 @@ globalkeys = gears.table.join(
               {description = "focus the next screen", group = "screen"}),
     awful.key({modkey}, "p", function () awful.screen.focus_relative(-1) end,
               {description = "focus the previous screen", group = "screen"}),
-    awful.key({modkey, shift}, ",", function() xrandr.xrandr()                  end,
-              {description = "arrange multiple screens", group = "screen"}),
+--    awful.key({modkey, shift}, ",", function() xrandr.xrandr()                  end,
+--              {description = "arrange multiple screens", group = "screen"}),
     awful.key({modkey}, "u", awful.client.urgent.jumpto,
               {description = "jump to urgent client", group = "client"}),
     awful.key({modkey}, "Tab",

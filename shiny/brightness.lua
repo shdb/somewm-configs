@@ -13,7 +13,7 @@ local status = ''
 local infotext = nil
 local vbar = wibox.widget.progressbar()
 local brightnessicon = wibox.widget.imagebox()
-local xrandr = nil
+--local xrandr = nil
 
 brightness = {}
 brightness.mt = {}
@@ -22,7 +22,7 @@ function brightness.check_backlight()
     local blbasepath = '/sys/class/backlight/'
     local bllist = gio.File.new_for_path(blbasepath):enumerate_children("standard::*", 0)
     if not bllist then
-        xrandr = true
+--        xrandr = true
         return nil
     end
     for file in function() return bllist:next_file() end do
@@ -31,7 +31,7 @@ function brightness.check_backlight()
         sysfspath = blbasepath .. bl .. '/'
         return bl
     end
-    xrandr = true
+--    xrandr = true
     return nil
 end
 
@@ -69,13 +69,13 @@ function brightness.adjust(amount)
     if newperc < amountabs then newperc = amountabs end
     newperc = math.floor((newperc + amountabs / 2) / amountabs) * amountabs
 
-    if xrandr == true then
-        local newxbrightness = newperc / 100
-        awful.spawn.with_shell('for i in $(xrandr --current | grep " conn" | cut -f1 -d" "); do xrandr --current --output $i --brightness ' .. newxbrightness .. "; done")
-    else
-        local newsysfsbrightness = math.floor(maxsysfsbrightness / 100 * newperc + 0.5)
-        gio.File.new_for_path(sysfspath .. 'brightness'):replace_contents_async(newsysfsbrightness,nil,nil,{},nil,nil,0)
-    end
+--    if xrandr == true then
+--        local newxbrightness = newperc / 100
+--        awful.spawn.with_shell('for i in $(xrandr --current | grep " conn" | cut -f1 -d" "); do xrandr --current --output $i --brightness ' .. newxbrightness .. "; done")
+--    else
+    local newsysfsbrightness = math.floor(maxsysfsbrightness / 100 * newperc + 0.5)
+    gio.File.new_for_path(sysfspath .. 'brightness'):replace_contents_async(newsysfsbrightness,nil,nil,{},nil,nil,0)
+--    end
 
     vbar:set_value(newperc)
     naughty.notify {
@@ -90,7 +90,8 @@ end
 function brightness.new(o)
     setmetatable(o, brightness.mt)
     o.check_backlight()
-    if not xrandr then o.get_max() end
+    --if not xrandr then o.get_max() end
+    o.get_max()
     local bar = wibox.widget {
         {
             color            = beautiful.fg_normal,

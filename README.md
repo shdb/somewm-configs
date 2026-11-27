@@ -1,3 +1,3 @@
-# My Awesome WM Config
+# My SomeWM Config
 
-some widgets and way of life configs for the [Awesome Window Manager](https://github.com/awesomeWM/awesome).
+configs for [SomeWM](https://somewm.org).
