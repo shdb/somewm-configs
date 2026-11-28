@@ -138,8 +138,9 @@ theme.layout_cornerse   = themes_path .. "shdb/layouts/cornerse.png"
 theme.titlebar_close_button_focus  = themes_path .. "shdb/titlebar/close_focus.png"
 theme.titlebar_close_button_normal = themes_path .. "shdb/titlebar/close_normal.png"
 
-theme.titlebar_minimize_button_normal = themes_path .. "default/titlebar/minimize_normal.png"
-theme.titlebar_minimize_button_focus  = themes_path .. "default/titlebar/minimize_focus.png"
+local default_themes_path = require("gears.filesystem").get_themes_dir()
+theme.titlebar_minimize_button_normal = default_themes_path .. "default/titlebar/minimize_normal.png"
+theme.titlebar_minimize_button_focus  = default_themes_path .. "default/titlebar/minimize_focus.png"
 
 theme.titlebar_ontop_button_focus_active  = themes_path .. "shdb/titlebar/ontop_focus_active.png"
 theme.titlebar_ontop_button_normal_active = themes_path .. "shdb/titlebar/ontop_normal_active.png"

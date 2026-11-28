@@ -17,9 +17,8 @@ function bold(text)
 end
 
 function remove_notify(notify)
-    if notify then
-        naughty.destroy(notify)
-        notify = nil
+    if notify and not (notify._private and notify._private.is_destroyed) then
+        notify:destroy()
     end
 end
 

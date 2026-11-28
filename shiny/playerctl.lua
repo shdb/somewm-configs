@@ -120,7 +120,7 @@ end
 function playerctl:init_data(player)
     if not player then
         if not (self.active or self.manager.players[1]) then
-            self.textbox:set_markup()
+            self.textbox:set_markup('')
             return
         else
             player = self.active or self.manager.players[1]
@@ -146,7 +146,7 @@ function playerctl:update(player, checkactive, norefresh)
     end
     if not player then
         if not (self.active or self.manager.players[1]) then
-            self.textbox:set_markup()
+            self.textbox:set_markup('')
             return
         else
             player = self.active or self.manager.players[1]
@@ -273,13 +273,30 @@ function playerctl:new()
         _self:init_player(name)
     end
 
-    gears.timer {
+    self.timer = gears.timer {
         autostart = true,
         timeout   = 1,
         callback  = function()
             self:update()
         end
     }
+
+    awesome.connect_signal("exit", function()
+        if self.timer then
+            self.timer:stop()
+        end
+        if self.manager then
+            self.manager.on_name_appeared = nil
+            for _, p in ipairs(self.manager.players) do
+                p.on_metadata = nil
+                p.on_playback_status = nil
+                p.on_seeked = nil
+                p.on_exit = nil
+            end
+        end
+        self.players = {}
+        self.active = nil
+    end)
 
     local openbox  = wibox.widget.textbox()
     local closebox = wibox.widget.textbox()

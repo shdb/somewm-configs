@@ -26,22 +26,35 @@ function binclock.dec2bin(num, bits)
     return t
 end
 
-function binclock.paintdot(cr, val, shift, count)
-    local height = 0
+function binclock.update_col(dots, val, count)
     local i = 4
-    for _, bit in ipairs(binclock.dec2bin(val, 4)) do
+    for idx, bit in ipairs(binclock.dec2bin(val, 4)) do
         if bit >= 1 then
-            cr:set_source(gears.color(binclock.color_active))
+            dots[idx].bg = binclock.color_active
         elseif i > count then
-            cr:set_source(gears.color(binclock.color_off))
+            dots[idx].bg = binclock.color_off
         else
-            cr:set_source(gears.color(binclock.color_inactive))
+            dots[idx].bg = binclock.color_inactive
         end
-        cr:rectangle(shift, height, binclock.dotsize, binclock.dotsize)
-        cr:fill()
-        height = height + binclock.dotsize + binclock.step
         i = i - 1
     end
+end
+
+local function make_col(dotsize, step, default_bg)
+    local dots = {}
+    local col = wibox.layout.fixed.vertical()
+    col.spacing = step
+    for i = 1, 4 do
+        local dot = wibox.widget {
+            bg            = default_bg,
+            forced_width  = dotsize,
+            forced_height = dotsize,
+            widget        = wibox.container.background,
+        }
+        dots[i] = dot
+        col:add(dot)
+    end
+    return col, dots
 end
 
 local function factory(args)
@@ -49,50 +62,87 @@ local function factory(args)
 
     binclock.width          = args.width or dpi(34)
     binclock.height         = args.height or dpi(16)
-    binclock.show_seconds   = args.show_seconds or true
+    binclock.show_seconds   = args.show_seconds ~= false
     binclock.color_active   = args.color_active or beautiful.highlight
     binclock.color_inactive = args.color_inactive or beautiful.fg_normal
     binclock.color_off      = beautiful.bg_urgent
     binclock.dotsize        = math.floor(binclock.height / 5)
     binclock.step           = math.floor(binclock.dotsize / 3)
 
-    binclock.widget = wibox.widget {
-        fit = function(self, context, width, height)
-            return binclock.width, binclock.height
-        end,
-        draw = function(self, context, cr, width, height)
-            local t = date("*t")
+    local col_count = binclock.show_seconds and 6 or 4
+    local hstep = math.max(1, math.floor((binclock.width - col_count * binclock.dotsize + 3) / 8))
 
-            local hour = string.format("%02d", t.hour)
-            local min  = string.format("%02d", t.min)
-            local sec  = string.format("%02d", t.sec)
+    local h1_col, h1_dots = make_col(binclock.dotsize, binclock.step, binclock.color_off)
+    local h2_col, h2_dots = make_col(binclock.dotsize, binclock.step, binclock.color_off)
+    local m1_col, m1_dots = make_col(binclock.dotsize, binclock.step, binclock.color_off)
+    local m2_col, m2_dots = make_col(binclock.dotsize, binclock.step, binclock.color_off)
 
-            local col_count = 4
-            if binclock.show_seconds then
-                col_count = 6
-            end
-            local step = math.floor((binclock.width - col_count * binclock.dotsize + 3) / 8)
-
-            binclock.paintdot(cr, string.sub(hour, 1, 1), step, 2, 2)
-            binclock.paintdot(cr, string.sub(hour, 2, 2), binclock.dotsize + step + 1, 4)
-
-            binclock.paintdot(cr, string.sub(min, 1, 1), binclock.dotsize * 2 + 3 * step, 3)
-            binclock.paintdot(cr, string.sub(min, 2, 2), binclock.dotsize * 3 + 3 * step + 1, 4)
-
-            if binclock.show_seconds then
-                binclock.paintdot(cr, string.sub(sec, 1, 1), binclock.dotsize * 4 + 5 * step, 3)
-                binclock.paintdot(cr, string.sub(sec, 2, 2), binclock.dotsize * 5 + 5 * step + 1, 4)
-            end
-        end,
-        layout = wibox.widget.base.make_widget
+    local groups = {
+        layout  = wibox.layout.fixed.horizontal,
+        spacing = hstep * 2,
+        {
+            layout  = wibox.layout.fixed.horizontal,
+            spacing = 1,
+            h1_col,
+            h2_col,
+        },
+        {
+            layout  = wibox.layout.fixed.horizontal,
+            spacing = 1,
+            m1_col,
+            m2_col,
+        },
     }
 
-    gears.timer {
-        autostart  = true,
-        timeout    = binclock.show_seconds and 1 or 60,
-        callback   = function()
-            binclock.widget:emit_signal("widget::redraw_needed")
+    local s1_dots, s2_dots
+    if binclock.show_seconds then
+        local s1_col, s2_col
+        s1_col, s1_dots = make_col(binclock.dotsize, binclock.step, binclock.color_off)
+        s2_col, s2_dots = make_col(binclock.dotsize, binclock.step, binclock.color_off)
+        table.insert(groups, {
+            layout  = wibox.layout.fixed.horizontal,
+            spacing = 1,
+            s1_col,
+            s2_col,
+        })
+    end
+
+    binclock.widget = wibox.widget {
+        {
+            groups,
+            left   = hstep,
+            right  = hstep,
+            widget = wibox.container.margin,
+        },
+        valign = "center",
+        halign = "center",
+        widget = wibox.container.place,
+    }
+
+    local function update()
+        local t = date("*t")
+        local hour = string.format("%02d", t.hour)
+        local min  = string.format("%02d", t.min)
+
+        binclock.update_col(h1_dots, tonumber(string.sub(hour, 1, 1)), 2)
+        binclock.update_col(h2_dots, tonumber(string.sub(hour, 2, 2)), 4)
+
+        binclock.update_col(m1_dots, tonumber(string.sub(min, 1, 1)), 3)
+        binclock.update_col(m2_dots, tonumber(string.sub(min, 2, 2)), 4)
+
+        if binclock.show_seconds then
+            local sec = string.format("%02d", t.sec)
+            binclock.update_col(s1_dots, tonumber(string.sub(sec, 1, 1)), 3)
+            binclock.update_col(s2_dots, tonumber(string.sub(sec, 2, 2)), 4)
         end
+    end
+
+    update()
+
+    gears.timer {
+        autostart = true,
+        timeout   = binclock.show_seconds and 1 or 60,
+        callback  = update,
     }
 
     return binclock.widget

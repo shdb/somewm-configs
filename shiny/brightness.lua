@@ -36,33 +36,47 @@ function brightness.check_backlight()
 end
 
 function brightness.update()
+    if sysfspath == '' then return end
     if xrandr == true then
         awful.spawn.easy_async_with_shell('xrandr --current --verbose | grep -i brightness | head -n1 | cut -f2 -d" "' , function(stat)
-            percentage = stat * 100
-            vbar:set_value(percentage)
+            local val = tonumber(stat)
+            if val and val == val then
+                percentage = math.max(0, math.min(100, val * 100))
+                vbar:set_value(percentage)
+            end
         end)
     else
         gio.File.new_for_path(sysfspath .. 'brightness'):load_contents_async(nil,function(file,task,c)
             local content = file:load_contents_finish(task)
             if content then
-                local brightness = string.gsub(content, "\n$", "")
-                percentage = math.floor(brightness / maxsysfsbrightness * 100)
-                vbar:set_value(percentage)
+                local cur = tonumber(string.gsub(content, "\n$", ""))
+                local max = tonumber(maxsysfsbrightness)
+                if cur and cur == cur and max and max > 0 then
+                    percentage = math.max(0, math.min(100, math.floor(cur / max * 100)))
+                    vbar:set_value(percentage)
+                end
             end
         end)
     end
 end
 
 function brightness.get_max()
+    if sysfspath == '' then return end
     gio.File.new_for_path(sysfspath .. 'max_brightness'):load_contents_async(nil,function(file,task,c)
         local content = file:load_contents_finish(task)
         if content then
-            maxsysfsbrightness = string.gsub(content, "\n$", "")
+            local max = tonumber(string.gsub(content, "\n$", ""))
+            if max and max > 0 then
+                maxsysfsbrightness = max
+                brightness.update()
+            end
         end
     end)
 end
 
 function brightness.adjust(amount)
+    local max = tonumber(maxsysfsbrightness)
+    if sysfspath == '' or not max or max <= 0 then return end
     local newperc = percentage + amount
     local amountabs = math.abs(amount)
     if newperc > 100 then newperc = 100 end
@@ -73,14 +87,14 @@ function brightness.adjust(amount)
 --        local newxbrightness = newperc / 100
 --        awful.spawn.with_shell('for i in $(xrandr --current | grep " conn" | cut -f1 -d" "); do xrandr --current --output $i --brightness ' .. newxbrightness .. "; done")
 --    else
-    local newsysfsbrightness = math.floor(maxsysfsbrightness / 100 * newperc + 0.5)
-    gio.File.new_for_path(sysfspath .. 'brightness'):replace_contents_async(newsysfsbrightness,nil,nil,{},nil,nil,0)
+    local newsysfsbrightness = math.floor(max / 100 * newperc + 0.5)
+    gio.File.new_for_path(sysfspath .. 'brightness'):replace_contents_async(tostring(newsysfsbrightness),nil,nil,{},nil,nil,0)
 --    end
 
     vbar:set_value(newperc)
-    naughty.notify {
+    naughty.notification {
         title = "Brightness",
-        text = tostring(newperc),
+        message = tostring(newperc),
         timeout = 2,
         screen = awful.screen.focused(),
     }
@@ -89,7 +103,14 @@ end
 
 function brightness.new(o)
     setmetatable(o, brightness.mt)
-    o.check_backlight()
+    if not o.check_backlight() then
+        local openbox = wibox.widget.textbox()
+        openbox:set_markup('')
+        local empty = { layout = wibox.layout.fixed.horizontal, openbox }
+        o.widget = empty
+        o.get_widget = function() return empty end
+        return o
+    end
     --if not xrandr then o.get_max() end
     o.get_max()
     local bar = wibox.widget {
@@ -97,15 +118,23 @@ function brightness.new(o)
             color            = beautiful.fg_normal,
             border_color     = beautiful.bg_normal,
             background_color = beautiful.graph_bg,
-            ticks            = true,
-            ticks_size       = 2,
-            ticks_gap        = 1,
             max_value        = 100,
             widget           = vbar,
         },
         forced_width     = 4,
         direction        = 'east',
         layout           = wibox.container.rotate,
+    }
+    local bar_unrotated = wibox.widget {
+        {
+            vbar,
+            strategy = 'exact',
+            width    = beautiful.menu_height,
+            height   = 4,
+            widget   = wibox.container.constraint,
+        },
+        valign = 'center',
+        widget = wibox.container.place,
     }
 
     brightnessicon:set_image(beautiful.brightness)
@@ -115,7 +144,7 @@ function brightness.new(o)
     openbox:set_markup( shiny.fg(beautiful.highlight, "[ "))
     closebox:set_markup(shiny.fg(beautiful.highlight, " ]"))
 
-    local widgetboxes = {openbox, brightnessicon, bar, closebox}
+    local widgetboxes = {openbox, brightnessicon, bar, bar_unrotated, closebox}
     for i, widgetbox in ipairs(widgetboxes) do
         widgetbox:buttons(
             gears.table.join(
@@ -138,6 +167,10 @@ function brightness.new(o)
     o.update()
 
     o.widget = {layout = wibox.layout.fixed.horizontal, openbox, brightnessicon, bar, closebox}
+    local widget_rotated = {layout = wibox.layout.fixed.horizontal, openbox, brightnessicon, bar_unrotated, closebox}
+    o.get_widget = function(rotated)
+        return rotated and widget_rotated or o.widget
+    end
     return o
 end
 

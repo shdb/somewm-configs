@@ -7,8 +7,10 @@ local wibox = require("wibox")
 -- Theme handling library
 local beautiful = require("beautiful")
 beautiful.init(gears.filesystem.get_configuration_dir() .. "themes/shdb/theme.lua")
+require("lockscreen").init()
 -- Notification library
 local naughty         = require("naughty")
+local ruled           = require("ruled")
 local menubar         = require("menubar")
 local hotkeys_popup   = require("awful.hotkeys_popup").widget
 --local xrandr          = require("xrandr")
@@ -30,33 +32,18 @@ local teardrop        = require("teardrop")
 -- when client with a matching name is opened:
 require("awful.hotkeys_popup.keys")
 
--- {{{ Error handling
--- Check if awesome encountered an error during startup and fell back to
--- another config (This code will only ever execute for the fallback config)
-if awesome.startup_errors then
-    naughty.notify({
-        preset = naughty.config.presets.critical,
-        title = "Oops, there were errors during startup!",
-        text = awesome.startup_errors
-    })
-end
+-- {{{ Error handling & notifications
+naughty.connect_signal("request::display_error", function(message, startup)
+    naughty.notification {
+        urgency = "critical",
+        title   = "Oops, an error happened" .. (startup and " during startup!" or "!"),
+        message = message,
+    }
+end)
 
--- Handle runtime errors after startup
-do
-    local in_error = false
-    awesome.connect_signal("debug::error", function (err)
-        -- Make sure we don't go into an endless error loop
-        if in_error then return end
-        in_error = true
-
-        naughty.notify({
-            preset = naughty.config.presets.critical,
-            title = "Oops, an error happened!",
-            text = tostring(err)
-        })
-        in_error = false
-    end)
-end
+naughty.connect_signal("request::display", function(n)
+    naughty.layout.box { notification = n }
+end)
 -- }}}
 
 -- {{{ Variable definitions
@@ -79,24 +66,26 @@ shift  = "Shift"
 altgr  = "Mod5"
 
 -- Table of layouts to cover with awful.layout.inc, order matters.
-awful.layout.layouts = {
-    -- awful.layout.suit.floating,
-    awful.layout.suit.tile,
-    awful.layout.suit.tile.left,
-    awful.layout.suit.tile.bottom,
-    awful.layout.suit.tile.top,
-    awful.layout.suit.fair,
-    awful.layout.suit.fair.horizontal,
-    -- awful.layout.suit.spiral,
-    -- awful.layout.suit.spiral.dwindle,
-    awful.layout.suit.max,
-    -- awful.layout.suit.max.fullscreen,
-    --awful.layout.suit.magnifier,
-    --awful.layout.suit.corner.nw,
-    -- awful.layout.suit.corner.ne,
-    -- awful.layout.suit.corner.sw,
-    -- awful.layout.suit.corner.se,
-}
+tag.connect_signal("request::default_layouts", function()
+    awful.layout.append_default_layouts({
+        -- awful.layout.suit.floating,
+        awful.layout.suit.tile,
+        awful.layout.suit.tile.left,
+        awful.layout.suit.tile.bottom,
+        awful.layout.suit.tile.top,
+        awful.layout.suit.fair,
+        awful.layout.suit.fair.horizontal,
+        -- awful.layout.suit.spiral,
+        -- awful.layout.suit.spiral.dwindle,
+        awful.layout.suit.max,
+        -- awful.layout.suit.max.fullscreen,
+        --awful.layout.suit.magnifier,
+        --awful.layout.suit.corner.nw,
+        -- awful.layout.suit.corner.ne,
+        -- awful.layout.suit.corner.sw,
+        -- awful.layout.suit.corner.se,
+    })
+end)
 -- }}}
 
 -- {{{ Helper functions
@@ -189,32 +178,57 @@ local tasklist_buttons = gears.table.join(
     end)
 )
 
-local function set_wallpaper(s)
-    gears.wallpaper.set("#000000")
-    -- Wallpaper
-    -- if beautiful.wallpaper then
-    --     local wallpaper = beautiful.wallpaper
-    --     -- If wallpaper is a function, call it with the screen
-    --     if type(wallpaper) == "function" then
-    --         wallpaper = wallpaper(s)
-    --     end
-    --     gears.wallpaper.maximized(wallpaper, s, true)
-    -- end
+screen.connect_signal("request::wallpaper", function(s)
+    awful.wallpaper { screen = s, bg = "#000000" }
+end)
+
+local function get_hostname()
+    local f = io.open("/proc/sys/kernel/hostname", "r")
+    if not f then return nil end
+    local name = f:read("*l")
+    f:close()
+    return name
 end
 
--- Re-set wallpaper when a screen's geometry changes (e.g. different resolution)
-screen.connect_signal("property::geometry", set_wallpaper)
+local hostname = awesome.hostname or get_hostname()
 
-if awesome.hostname == 'vhaeraun' then
-    screen[2]:swap(screen[1])
-    screen[2]:swap(screen[4])
-    screen[4]:swap(screen[3])
+if hostname == "vhaeraun" then
+    local output_layout = {
+        ["DP-2"] = { mode = { width = 3840, height = 2160 }, transform = "270",    transform_id = 3, position = { x = 0,    y = 0   } },
+        ["DP-5"] = { mode = { width = 3840, height = 2160 }, transform = "270",    transform_id = 3, position = { x = 2160, y = 0   } },
+        ["DP-1"] = { mode = { width = 3840, height = 2160 }, transform = "normal", transform_id = 0, position = { x = 4320, y = 680 } },
+        ["DP-4"] = { mode = { width = 3840, height = 2160 }, transform = "normal", transform_id = 0, position = { x = 8160, y = 680 } },
+    }
+
+    output.connect_signal("added", function(o)
+        local cfg = output_layout[o.name]
+        if not cfg then return end
+        local cur = o.current_mode
+        if not cur or cur.width ~= cfg.mode.width or cur.height ~= cfg.mode.height then
+            o.mode = cfg.mode
+        end
+        if o.transform ~= cfg.transform_id then
+            o.transform = cfg.transform
+        end
+        o.position = cfg.position
+    end)
+end
+
+-- Keep screen indices ordered left-to-right (top-to-bottom on ties)
+for i = 1, screen.count() - 1 do
+    local best = i
+    for j = i + 1, screen.count() do
+        local a, b = screen[j].geometry, screen[best].geometry
+        if a.x < b.x or (a.x == b.x and a.y < b.y) then
+            best = j
+        end
+    end
+    if best ~= i then
+        screen[i]:swap(screen[best])
+    end
 end
 
 awful.screen.connect_for_each_screen(function(s)
-    -- Wallpaper
-    set_wallpaper(s)
-
     -- Each screen has its own tag table.
     awful.tag({"1", "2", "3", "4", "5", "6", "7", "8", "9"}, s, awful.layout.layouts[1])
 
@@ -235,8 +249,8 @@ awful.screen.connect_for_each_screen(function(s)
     s.mytasklist = awful.widget.tasklist(s, awful.widget.tasklist.filter.currenttags, tasklist_buttons)
 
     -- Create the wibox
-    wdir = "north"
-    if s.index == 1 and screen:count() > 1 then
+    local wdir = "north"
+    if s.index == 1 and screen.count() > 1 then
         s.mywibox = awful.wibar({position = "left", screen = s, width = beautiful.menu_height})
         wdir = "east"
     elseif s.index == 4 then
@@ -245,6 +259,8 @@ awful.screen.connect_for_each_screen(function(s)
     else
          s.mywibox = awful.wibar({position = "top", screen = s, height = beautiful.menu_height})
     end
+
+    local rotated = wdir ~= "north"
 
     -- Add widgets to the wibox
     s.mywibox:setup {
@@ -265,11 +281,11 @@ awful.screen.connect_for_each_screen(function(s)
                 --mykeyboardlayout,
                 playerctl.widget,
                 cpuwidget,
-                memwidget,
-                batterywdget,
-                brightness.widget,
+                memwidget.get_widget(rotated),
+                batterywdget.get_widget(rotated),
+                brightness.get_widget(rotated),
                 lanwidget,
-                volume.widget,
+                volume.get_widget(rotated),
                 wibox.widget.systray(),
                 textclock,
                 binclock,
@@ -282,8 +298,8 @@ end)
 
 -- {{{ Mouse bindings
 root.buttons(gears.table.join(
-    awful.button({ctrl, alt}, "4", function() volume.up() end),
-    awful.button({ctrl, alt}, "5", function() volume.down() end),
+    awful.button({ctrl, alt}, 4, function() volume.up() end),
+    awful.button({ctrl, alt}, 5, function() volume.down() end),
     awful.button({}, 3, function () mymainmenu:toggle() end),
     awful.button({}, 4, awful.tag.viewnext),
     awful.button({}, 5, awful.tag.viewprev)
@@ -391,7 +407,7 @@ globalkeys = gears.table.join(
                   awful.prompt.run {
                       prompt       = "Run Lua code: ",
                       textbox      = awful.screen.focused().mypromptbox.widget,
-                      exe_callback = awful.util.eval,
+                      exe_callback = function(s) return assert((loadstring or load)(s))() end,
                       history_path = gears.filesystem.get_cache_dir() .. "/history_eval"
                   }
               end,
@@ -419,11 +435,11 @@ globalkeys = gears.table.join(
     awful.key({ctrl, altgr}, "h",         function() playerctl:previous() end),
     awful.key({modkey, ctrl, alt}, "k",   function() playerctl:seekfw() end),
     awful.key({modkey, ctrl, alt}, "j",   function() playerctl:seekbw() end),
-    awful.key({modkey, ctrl, alt}, "l",   function() playerctl:pause(); awful.spawn.with_shell("xsecurelock") end,
+    awful.key({modkey, ctrl, alt}, "l",   function() playerctl:pause(); awesome.lock() end,
         {description = "lock the screen", group = "screen"}),
     awful.key({modkey, ctrl, altgr}, "k", function() playerctl:seekfw() end),
     awful.key({modkey, ctrl, altgr}, "j", function() playerctl:seekbw() end),
-    awful.key({modkey, ctrl, altgr}, "l", function() playerctl:pause(); awful.spawn.with_shell("xsecurelock") end,
+    awful.key({modkey, ctrl, altgr}, "l", function() playerctl:pause(); awesome.lock() end,
         {description = "lock the screen", group = "screen"}),
     awful.key({modkey, ctrl, alt}, "s",   function() awful.spawn.with_shell("systemctl suspend-then-hibernate") end,
         {description = "suspend the machine", group = "screen"}),
@@ -432,12 +448,13 @@ globalkeys = gears.table.join(
     awful.key({}, "XF86MonBrightnessDown", function() brightness.adjust(-5) end),
     awful.key({}, "XF86MonBrightnessUp",   function() brightness.adjust( 5) end),
 
-    awful.key({modkey, shift, ctrl}, 0,
+    awful.key({modkey, shift, ctrl}, "0",
         function()
             local c = client.focus
-            local scr = mouse.screen or 1
+            if not c then return end
+            local scr = mouse.screen or screen[1]
 
-            for _, t in pairs(awful.tag.gettags(scr)) do
+            for _, t in pairs(scr.tags) do
                 local ison = false
                 local clientcount = 0
 
@@ -470,9 +487,9 @@ clientkeys = gears.table.join(
         {description = "toggle fullscreen", group = "client"}),
     awful.key({modkey}, "c", function (c) c:kill() end,
               {description = "close", group = "client"}),
-    awful.key({modkey, ctrl}, "space",  awful.client.floating.toggle,
+    awful.key({modkey, ctrl}, "space",  function (c) c.floating = not c.floating end,
               {description = "toggle floating", group = "client"}),
-    awful.key({modkey, ctrl}, "Return", function (c) c:swap(awful.client.getmaster()) end,
+    awful.key({modkey, ctrl}, "Return", function (c) c:swap(awful.client.visible(c.screen)[1]) end,
               {description = "move to master", group = "client"}),
     awful.key({modkey}, "o", function (c) c:move_to_screen() end,
               {description = "move to screen", group = "client"}),
@@ -530,9 +547,9 @@ clientkeys = gears.table.join(
             if c.role then
                 string = string .. shiny.bold("Role: ") .. c.role
             end
-            naughty.notify {
-                title = "Client Info",
-                text  = string,
+            naughty.notification {
+                title   = "Client Info",
+                message = string,
             }
         end)
 )
@@ -591,18 +608,19 @@ clientbuttons = gears.table.join(
     awful.button({}, 1, function (c) client.focus = c; c:raise() end),
     awful.button({modkey}, 1, awful.mouse.client.move),
     awful.button({modkey}, 3, awful.mouse.client.resize),
-    awful.button({ctrl, alt}, "4", function() volume.up() end),
-    awful.button({ctrl, alt}, "5", function() volume.down() end))
+    awful.button({ctrl, alt}, 4, function() volume.up() end),
+    awful.button({ctrl, alt}, 5, function() volume.down() end))
 
 -- Set keys
 root.keys(globalkeys)
 -- }}}
 
 -- {{{ Rules
--- Rules to apply to new clients (through the "manage" signal).
-awful.rules.rules = {
+-- Rules to apply to new clients.
+ruled.client.connect_signal("request::rules", function()
     -- All clients will match this rule.
-    {
+    ruled.client.append_rule {
+        id = "global",
         rule = {},
         properties = {
             border_width = beautiful.border_width,
@@ -614,8 +632,11 @@ awful.rules.rules = {
             screen = awful.screen.preferred,
             placement = awful.placement.no_overlap+awful.placement.no_offscreen
         }
-    },{
+    }
+
     -- Floating clients.
+    ruled.client.append_rule {
+        id = "floating",
         rule_any = {
             instance = {
               "DTA",  -- Firefox addon DownThemAll.
@@ -640,23 +661,30 @@ awful.rules.rules = {
               "AlarmWindow",  -- Thunderbird's calendar.
               "pop-up",       -- e.g. Google Chrome's (detached) Developer Tools.
             }
-        }, properties = {floating = true}
-    },{
-        -- Add titlebars to normal clients and dialogs
+        },
+        properties = {floating = true}
+    }
+
+    -- Add titlebars to normal clients and dialogs
+    ruled.client.append_rule {
+        id = "titlebars",
         rule_any = {
             type = {"normal", "dialog"}
-        }, properties = {titlebars_enabled = false}
-    },
+        },
+        properties = {titlebars_enabled = false}
+    }
 
     -- Set Firefox to always map on the tag named "2" on screen 1.
-    -- { rule = { class = "Firefox" },
-    --   properties = { screen = 1, tag = "2" } },
-}
+    -- ruled.client.append_rule {
+    --     rule = { class = "Firefox" },
+    --     properties = { screen = 1, tag = "2" }
+    -- }
+end)
 -- }}}
 
 -- {{{ Signals
 -- Signal function to execute when a new client appears.
-client.connect_signal("manage", function (c)
+client.connect_signal("request::manage", function (c)
     -- Set the windows at the slave,
     -- i.e. put it at the end of others instead of setting it master.
     -- if not awesome.startup then awful.client.setslave(c) end
@@ -693,7 +721,7 @@ client.connect_signal("request::titlebars", function(c)
         },
         { -- Middle
             { -- Title
-                align  = "center",
+                halign = "center",
                 widget = awful.titlebar.widget.titlewidget(c)
             },
             buttons = buttons,
@@ -736,19 +764,14 @@ end)
 --client.connect_signal("property::maximized", border_adjust)
 
 screen.connect_signal("arrange", function (s)
+    if not s.selected_tag then return end
     local max = s.selected_tag.layout.name == "max"
     local only_one = #s.tiled_clients == 1 -- use tiled_clients so that other floating windows don't affect the count
     -- but iterate over clients instead of tiled_clients as tiled_clients doesn't include maximized windows
     for _, c in pairs(s.clients) do
-        if (max or only_one) and not c.floating or c.maximized then
-            c.border_width = 0
-        else
-            c.border_width = beautiful.border_width
-        end
-        if c == client.focus then
-            c.border_color = beautiful.border_focus
-        else
-            c.border_color = beautiful.border_normal
+        local bw = ((max or only_one) and not c.floating or c.maximized) and 0 or beautiful.border_width
+        if c.border_width ~= bw then
+            c.border_width = bw
         end
     end
 end)

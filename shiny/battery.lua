@@ -40,7 +40,13 @@ local function update(wdg)
     get_file_content(sysfspath .. 'energy_now', 'energy')
     get_file_content(sysfspath .. 'status',     'status')
 
-    percentage = math.floor(data['energy'] / data['energy_full'] * 100)
+    local energy = tonumber(data['energy'])
+    local energy_full = tonumber(data['energy_full'])
+    if not energy or energy ~= energy or not energy_full or energy_full <= 0 then
+        return
+    end
+
+    percentage = math.max(0, math.min(100, math.floor(energy / energy_full * 100)))
     wdg:set_value(percentage)
     local charging = false
     if data['status'] == 'Charging' then charging = true end
@@ -52,7 +58,7 @@ local function update(wdg)
             batteryicon:set_image(beautiful.battery)
         end
     elseif percentage < 15 then
-        wdg:set_color(beautiful.fc_urgent)
+        wdg:set_color(beautiful.fg_urgent)
         if charging then
             batteryicon:set_image(beautiful.battery_red_plus)
         else
@@ -72,12 +78,15 @@ local function add_info()
     local remaining_text = ''
     local remaining = 0
 
-    if tonumber(data['power']) == 0 then
+    local power = tonumber(data['power'])
+    local energy = tonumber(data['energy'])
+    local energy_full = tonumber(data['energy_full'])
+    if not power or power == 0 or not energy or not energy_full then
         remaining = 0
     elseif data['status'] == 'Discharging' then
-        remaining = (data['energy'] * 3600) / data['power'] / 60
+        remaining = (energy * 3600) / power / 60
     elseif data['status'] == 'Charging' then
-        remaining = 3600 * (data['energy_full'] - data['energy']) / data['power'] / 60
+        remaining = 3600 * (energy_full - energy) / power / 60
     end
 
     if remaining ~= 0 then
@@ -94,8 +103,8 @@ local function add_info()
         end
     end
 
-    infotext = naughty.notify {
-        text = data['status'] .. ': ' .. shiny.fg(beautiful.highlight, tostring(percentage) .. '%') .. remaining_text,
+    infotext = naughty.notification {
+        message = data['status'] .. ': ' .. shiny.fg(beautiful.highlight, tostring(percentage) .. '%') .. remaining_text,
         timeout = 0,
         hover_timeout = 0.5,
         screen = awful.screen.focused(),
@@ -110,7 +119,11 @@ local function new(args)
 
     if not have_battery() then
         openbox:set_markup('')
-        return {layout = wibox.layout.fixed.horizontal, openbox}
+        local empty = { layout = wibox.layout.fixed.horizontal, openbox }
+        return {
+            widget = empty,
+            get_widget = function() return empty end,
+        }
     end
 
     get_file_content(sysfspath .. 'energy_full', 'energy_full')
@@ -120,15 +133,23 @@ local function new(args)
             color            = beautiful.fg_normal,
             border_color     = beautiful.bg_normal,
             background_color = beautiful.graph_bg,
-            ticks            = true,
-            ticks_size       = 2,
-            ticks_gap        = 1,
             max_value        = 100,
             widget           = vbar,
         },
         forced_width = 4,
         direction    = 'east',
         layout       = wibox.container.rotate,
+    }
+    local bar_unrotated = wibox.widget {
+        {
+            vbar,
+            strategy = 'exact',
+            width    = beautiful.menu_height,
+            height   = 4,
+            widget   = wibox.container.constraint,
+        },
+        valign = 'center',
+        widget = wibox.container.place,
     }
 
     batteryicon:set_image(beautiful.battery)
@@ -144,7 +165,7 @@ local function new(args)
         end
     }
 
-    boxes = {batteryicon, bar, openbox, closebox}
+    local boxes = {batteryicon, bar, bar_unrotated, openbox, closebox}
     for boxCount = 1, #boxes do
         boxes[boxCount]:connect_signal('mouse::enter', function() add_info() end)
         boxes[boxCount]:connect_signal('mouse::leave', function() shiny.remove_notify(infotext) end)
@@ -152,7 +173,15 @@ local function new(args)
 
     update(vbar)
 
-    return {layout = wibox.layout.fixed.horizontal, openbox, batteryicon, bar, closebox}
+    local widget_normal = { layout = wibox.layout.fixed.horizontal, openbox, batteryicon, bar, closebox }
+    local widget_rotated = { layout = wibox.layout.fixed.horizontal, openbox, batteryicon, bar_unrotated, closebox }
+
+    return {
+        widget = widget_normal,
+        get_widget = function(rotated)
+            return rotated and widget_rotated or widget_normal
+        end,
+    }
 end
 
 return setmetatable({}, { __call = function(_, ...) return new(...) end })

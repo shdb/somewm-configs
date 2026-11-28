@@ -21,15 +21,23 @@ local bar = wibox.widget {
         },
         border_color     = beautiful.bg_normal,
         background_color = beautiful.graph_bg,
-        ticks            = true,
-        ticks_size       = 2,
-        ticks_gap        = 1,
         max_value        = 100,
         widget           = vbar,
     },
     forced_width = 4,
     direction    = 'east',
     layout       = wibox.container.rotate,
+}
+local bar_unrotated = wibox.widget {
+    {
+        vbar,
+        strategy = 'exact',
+        width    = beautiful.menu_height,
+        height   = 4,
+        widget   = wibox.container.constraint,
+    },
+    valign = 'center',
+    widget = wibox.container.place,
 }
 
 local volume = {}
@@ -87,7 +95,7 @@ function volume.new(o)
     openbox:set_markup( shiny.fg(beautiful.highlight, "[ "))
     closebox:set_markup(shiny.fg(beautiful.highlight, " ]"))
 
-    local widgetboxes = {openbox, statusicon, bar, closebox}
+    local widgetboxes = {openbox, statusicon, bar, bar_unrotated, closebox}
     for i, widgetbox in ipairs(widgetboxes) do
         widgetbox:buttons(
             gears.table.join(
@@ -108,6 +116,10 @@ function volume.new(o)
 
     o.update()
     o.widget = {layout = wibox.layout.fixed.horizontal, openbox, statusicon, bar, closebox}
+    local widget_rotated = {layout = wibox.layout.fixed.horizontal, openbox, statusicon, bar_unrotated, closebox}
+    o.get_widget = function(rotated)
+        return rotated and widget_rotated or o.widget
+    end
     return o
 end
 

@@ -63,7 +63,7 @@ function toggle(prog, displacement, vert, horiz, width, height, sticky, screen)
         dropdown[prog] = {}
 
         -- Add unmanage signal for teardrop programs
-        capi.client.connect_signal("unmanage", function (c)
+        capi.client.connect_signal("request::unmanage", function (c)
             for scr, cl in pairs(dropdown[prog]) do
                 if cl == c then
                     dropdown[prog][scr] = nil
@@ -74,7 +74,7 @@ function toggle(prog, displacement, vert, horiz, width, height, sticky, screen)
 
     if not dropdown[prog][screen] then
         spawnw = function (c)
-            capi.client.disconnect_signal("manage", spawnw)
+            capi.client.disconnect_signal("request::manage", spawnw)
             removefromtags(c)
             dropdown[prog][screen] = c
 
@@ -102,16 +102,16 @@ function toggle(prog, displacement, vert, horiz, width, height, sticky, screen)
             c.above = true
             c.skip_taskbar = true
             if sticky then c.sticky = true end
-            if c.titlebar then awful.titlebar.remove(c) end
+            if c.titlebar then awful.titlebar.hide(c) end
 
-            c:move_to_tag(awful.tag.selected(screen))
+            c:move_to_tag(capi.screen[screen].selected_tag)
             c:raise()
             capi.client.focus = c
         end
 
         -- Add manage signal and spawn the program
-        capi.client.connect_signal("manage", spawnw)
-        awful.util.spawn(prog, false)
+        capi.client.connect_signal("request::manage", spawnw)
+        awful.spawn(prog, false)
     else
         -- Get a running client
         c = dropdown[prog][screen]
@@ -119,7 +119,7 @@ function toggle(prog, displacement, vert, horiz, width, height, sticky, screen)
         -- Switch the client to the current workspace
         if c:isvisible() == false then
             c.hidden = true;
-            c:move_to_tag(awful.tag.selected(screen))
+            c:move_to_tag(capi.screen[screen].selected_tag)
         end
 
         -- Focus and raise if hidden

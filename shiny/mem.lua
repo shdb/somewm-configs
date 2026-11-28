@@ -16,20 +16,25 @@ local function update(wdg)
             local lines = gears.string.split(content, "\n")
             local memtot = lines[1]
             local memav  = lines[3]
-            total = memtot:match('(%d+)')
-            available = memav:match('(%d+)')
+            total = memtot and memtot:match('(%d+)')
+            available = memav and memav:match('(%d+)')
 
-            local percentage = (1 - (available / total)) * 100
-            wdg:set_value(percentage)
+            local tot = tonumber(total)
+            local avail = tonumber(available)
+            if tot and tot > 0 and avail and avail == avail then
+                local percentage = math.max(0, math.min(100, (1 - (avail / tot)) * 100))
+                wdg:set_value(percentage)
+            end
 
         end
     end)
 end
 
 local function add_info(args)
+    if not total or not available then return end
     local memused = total - available
-    infotext = naughty.notify {
-        text = tonumber(string.format("%.2f", memused / 1024^2)) .. '/' .. tonumber(string.format("%.2f", total / 1024^2)) .. ' GB',
+    infotext = naughty.notification {
+        message = tonumber(string.format("%.2f", memused / 1024^2)) .. '/' .. tonumber(string.format("%.2f", total / 1024^2)) .. ' GB',
         timeout = 0,
         hover_timeout = 0.5,
         screen = awful.screen.focused(),
@@ -55,15 +60,23 @@ local function new(args)
             },
             border_color     = beautiful.bg_normal,
             background_color = beautiful.graph_bg,
-            ticks            = true,
-            ticks_size       = 2,
-            ticks_gap        = 1,
             max_value        = 100,
             widget           = vbar,
         },
         forced_width = 4,
         direction    = 'east',
         layout       = wibox.container.rotate,
+    }
+    local bar_unrotated = wibox.widget {
+        {
+            vbar,
+            strategy = 'exact',
+            width    = beautiful.menu_height,
+            height   = 4,
+            widget   = wibox.container.constraint,
+        },
+        valign = 'center',
+        widget = wibox.container.place,
     }
 
     local memicon = wibox.widget.imagebox()
@@ -82,7 +95,7 @@ local function new(args)
         end
     }
 
-    boxes = {openbox, memicon, vbar, closebox}
+    local boxes = {openbox, memicon, vbar, closebox}
     for boxCount = 1, #boxes do
         boxes[boxCount]:connect_signal("mouse::enter", function() add_info() end)
         boxes[boxCount]:connect_signal("mouse::leave", function() shiny.remove_notify(infotext) end)
@@ -90,7 +103,15 @@ local function new(args)
 
     update(vbar)
 
-    return {layout = wibox.layout.fixed.horizontal, openbox, memicon, bar, closebox}
+    local widget_normal = {layout = wibox.layout.fixed.horizontal, openbox, memicon, bar, closebox}
+    local widget_rotated = {layout = wibox.layout.fixed.horizontal, openbox, memicon, bar_unrotated, closebox}
+
+    return {
+        widget = widget_normal,
+        get_widget = function(rotated)
+            return rotated and widget_rotated or widget_normal
+        end,
+    }
 end
 
 return setmetatable({}, { __call = function(_, ...) return new(...) end })

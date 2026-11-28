@@ -17,18 +17,20 @@ local function add_calendar(inc_offset)
 
     awful.spawn.easy_async_with_shell("cal -mw " .. datespec, function(cal)
         if cal_offset == 0 then -- this month, highlight day and month
-            cal = string.gsub(cal, "(%d +)(" .. tonumber(os.date("%d")) .. "%s)", "%1" .. shiny.bold(shiny.fg(beautiful.highlight, "%2")))
-            cal = string.gsub(cal, "^(%s+%w+%s+%d+)", shiny.bold(shiny.fg(beautiful.highlight, "%1")))
+            cal = string.gsub(cal, "(%d +)(" .. tonumber(os.date("%d")) .. ")(%s)", "%1" .. shiny.fg(beautiful.highlight, "%2") .. "%3")
+            cal = string.gsub(cal, "^(%s+)(%w+%s+%d+)", "%1" .. shiny.fg(beautiful.highlight, "%2"))
         end
 
         cal = string.gsub(cal, '\n$', '')
 
         local ctext = string.format('<span font_desc="%s">%s</span>', "monospace", cal)
         if inc_offset ~= 0 then
-            naughty.replace_text(calendar, nil, ctext)
+            if calendar then
+                calendar.message = ctext
+            end
         else
-            calendar = naughty.notify {
-                text = ctext,
+            calendar = naughty.notification {
+                message = ctext,
                 timeout = 0,
                 hover_timeout = 0.5,
                 screen = awful.screen.focused(),

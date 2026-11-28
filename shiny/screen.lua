@@ -33,12 +33,7 @@ local function update()
             end
         end
 
-        infobox[s]:set_markup(
-            shiny.fg(beautiful.highlight, "[ ")
-            .. "🖵 "
-            .. ltext
-            .. shiny.fg(beautiful.highlight, "]")
-        )
+        infobox[s]:set_markup("🖵 " .. ltext)
     end
 end
 
@@ -60,7 +55,14 @@ end
 
 function new(lsc, lorder)
     order = lorder
-    return infobox[lsc]
+    if screen.count() == 1 then
+        return infobox[lsc]
+    end
+    local openbox = wibox.widget.textbox()
+    local closebox = wibox.widget.textbox()
+    openbox:set_markup(shiny.fg(beautiful.highlight, "[ "))
+    closebox:set_markup(shiny.fg(beautiful.highlight, "] "))
+    return { layout = wibox.layout.fixed.horizontal, openbox, infobox[lsc], closebox }
 end
 
 return setmetatable({}, { __call = function(_, ...) return new(...) end })

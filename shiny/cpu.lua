@@ -24,11 +24,14 @@ local function updateload(wdg)
                 local idle_prev = idle_prev_cpu[cpu] and idle_prev_cpu[cpu] or 0
                 local total_prev = total_prev_cpu[cpu] and total_prev_cpu[cpu] or 0
                 local total = user + nice + system + idle + iowait + irq + softirq + steal
-                local percentage = (1 - (idle - idle_prev) / (total - total_prev)) * 100
-                if cpu == 'cpu' then
-                    wdg:add_value(percentage)
+                local dtotal = total - total_prev
+                if dtotal > 0 then
+                    local percentage = math.max(0, math.min(100, (1 - (idle - idle_prev) / dtotal) * 100))
+                    if cpu == 'cpu' then
+                        wdg:add_value(percentage)
+                    end
+                    percentage_cpu[cpu] = percentage
                 end
-                percentage_cpu[cpu] = percentage
 
                 total_prev_cpu[cpu] = total
                 idle_prev_cpu[cpu] = idle
@@ -87,8 +90,8 @@ local function add_info(args)
     end
     cpuinfo = string.gsub(cpuinfo, '\n$', '')
 
-    infotext = naughty.notify {
-        text = cpuinfo,
+    infotext = naughty.notification {
+        message = cpuinfo,
         timeout = 0,
         hover_timeout = 0.5,
         screen = awful.screen.focused(),

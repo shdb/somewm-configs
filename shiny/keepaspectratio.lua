@@ -21,14 +21,18 @@ client.connect_signal("request::geometry", function(c, context, hints)
 
         hints = gears.table.clone(hints)
 
-        if not artable[client] then
+        if not artable[c] then
             local geo = c:geometry()
-            artable[client] = geo.width / geo.height
+            artable[c] = geo.width / geo.height
         end
 
-        hints.width  = gears.math.round(math.min(hints.width, artable[client] * hints.height))
-        hints.height = gears.math.round(math.min(hints.height, hints.width / artable[client]))
+        hints.width  = gears.math.round(math.min(hints.width, artable[c] * hints.height))
+        hints.height = gears.math.round(math.min(hints.height, hints.width / artable[c]))
     end
 
     return awful.mouse.resize_handler(c, context, hints)
+end)
+
+client.connect_signal("request::unmanage", function(c)
+    artable[c] = nil
 end)

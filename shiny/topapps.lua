@@ -27,6 +27,6 @@ end
 
 client.connect_signal("focus", function(c) update(c) end)
 client.connect_signal("unfocus", function(c) update(c) end)
-client.connect_signal("unmanage", function(c) update(c) end)
+client.connect_signal("request::unmanage", function(c) update(c) end)
 
 return topapps
