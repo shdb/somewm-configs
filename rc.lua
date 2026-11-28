@@ -65,6 +65,9 @@ ctrl   = "Control"
 shift  = "Shift"
 altgr  = "Mod5"
 
+-- eu keyboard layout
+awful.input.xkb_layout = "eu"
+
 -- Table of layouts to cover with awful.layout.inc, order matters.
 tag.connect_signal("request::default_layouts", function()
     awful.layout.append_default_layouts({
@@ -87,6 +90,17 @@ tag.connect_signal("request::default_layouts", function()
     })
 end)
 -- }}}
+
+-- lock the screen after 15 minutes
+awesome.set_idle_timeout("auto-lock", 900, function()
+    playerctl:pause()
+    awesome.lock()
+end)
+
+-- turn off monitors 1 minute after locking (user input wakes them back up)
+awesome.set_idle_timeout("dpms", 960, function()
+    awesome.dpms_off()
+end)
 
 -- {{{ Helper functions
 local function client_menu_toggle_fn()
