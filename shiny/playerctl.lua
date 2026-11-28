@@ -1,301 +1,476 @@
 local lgi       = require("lgi")
 local Gio       = lgi.Gio
 local GLib      = lgi.GLib
-local gears     = require('gears')
+local gears     = require("gears")
 local shiny     = require("shiny")
 local wibox     = require("wibox")
 local awful     = require("awful")
 local beautiful = require("beautiful")
-local math      = require('math')
 
-local playerctl = { mt = {} }
+local DBUS_NAME        = "org.freedesktop.DBus"
+local DBUS_PATH        = "/org/freedesktop/DBus"
+local DBUS_PROPS_IFACE = "org.freedesktop.DBus.Properties"
+local MPRIS_PREFIX     = "org.mpris.MediaPlayer2."
+local MPRIS_PATH       = "/org/mpris/MediaPlayer2"
+local MPRIS_PLAYER     = "org.mpris.MediaPlayer2.Player"
+local CALL_TIMEOUT_MS  = 2000
 
+local playerctl = {}
+playerctl.__index = playerctl
 
-function playerctl:get_property(player, prop_path, callback)
-	-- https://specifications.freedesktop.org/mpris-spec/latest/
-	self.dbus_connection:call('org.mpris.MediaPlayer2.' .. player.player_instance, -- bus
-		'/org/mpris/MediaPlayer2', -- path
-		'org.freedesktop.DBus.Properties', -- interface
-		'Get', -- method
-		GLib.Variant('(ss)', prop_path), -- params
-		GLib.VariantType('(v)'), -- return type
-		Gio.DBusCallFlags.NONE, -1,
-		Gio.Cancellable(),
-		function (connection, result)
-			local ret, err = connection:call_finish(result)
+local function unpack_dict(dict_v)
+    local out = {}
+    if not dict_v then return out end
+    for i = 0, dict_v:n_children() - 1 do
+        local entry = dict_v:get_child_value(i)
+        local key = entry:get_child_value(0):get_string()
+        local val = entry:get_child_value(1):get_variant()
+        out[key] = val
+    end
+    return out
+end
 
-			if err then
-				print('NP: Error ' .. tostring(err))
-				return
-			elseif #ret ~= 1 then
-				return
-			end
+local function extract_metadata(meta_v)
+    local meta = unpack_dict(meta_v)
+    local artist = ""
+    local artist_v = meta["xesam:artist"]
+    if artist_v then
+        local t = artist_v:get_type_string()
+        if t == "as" and artist_v:n_children() > 0 then
+            artist = artist_v:get_child_value(0):get_string() or ""
+        elseif t == "s" then
+            artist = artist_v:get_string() or ""
+        end
+    end
 
-			callback(ret[1])
-		end
-    )
+    local title = ""
+    local title_v = meta["xesam:title"]
+    if title_v and title_v:get_type_string() == "s" then
+        title = title_v:get_string() or ""
+    end
+
+    local length = 0
+    local length_v = meta["mpris:length"]
+    if length_v then
+        length = (tonumber(length_v.value) or 0) / 1e6
+    end
+
+    local trackid = nil
+    local trackid_v = meta["mpris:trackid"]
+    if trackid_v then
+        trackid = tostring(trackid_v.value or "")
+    end
+
+    return artist, title, length, trackid
 end
 
 function playerctl:formattime(time)
     time = tonumber(time)
-    if not time or time == 0 then return '' end
+    if not time or time <= 0 then return "" end
 
-    local hours = math.floor(time / 60^2)
-    local minutes = string.format('%02d', math.floor(time % 60^2 / 60))
-    local seconds = string.format('%02d', math.floor(time % 60 + 0.5))
+    local total   = math.floor(time + 0.5)
+    local hours   = math.floor(total / 3600)
+    local minutes = string.format("%02d", math.floor((total % 3600) / 60))
+    local seconds = string.format("%02d", total % 60)
 
     if hours > 0 then
-        return hours .. ':' .. minutes .. ':' .. seconds
+        return hours .. ":" .. minutes .. ":" .. seconds
     else
-        return minutes .. ':' .. seconds
+        return minutes .. ":" .. seconds
     end
 end
 
-function playerctl:init_player(name)
-    local player = self.Playerctl.Player.new_from_name(name)
-    self.manager:manage_player(player)
-
-    player.on_metadata = function(p, m)
-        self:metadata_cb(p, m)
-    end
-
-    player.on_playback_status = function(p, s)
-        self:status_cb(p, s)
-    end
-
-    player.on_seeked = function(p, _)
-        self:update(p, true)
-    end
-
-    player.on_exit = function(p)
-        self.active = nil
-        self.players[p] = nil
-        if self:playercount() == 0 then self.textbox:set_markup('') end
-        gears.timer.delayed_call(function()
-            self:init_data()
-        end)
-    end
-
-    self.active = player
-    self:init_data(player)
+function playerctl:get_property(name, prop, callback)
+    if not self.dbus_connection or not name then return end
+    self.dbus_connection:call(
+        name,
+        MPRIS_PATH,
+        DBUS_PROPS_IFACE,
+        "Get",
+        GLib.Variant("(ss)", { MPRIS_PLAYER, prop }),
+        GLib.VariantType("(v)"),
+        Gio.DBusCallFlags.NO_AUTO_START,
+        CALL_TIMEOUT_MS,
+        nil,
+        function(conn, result)
+            local ret, err = conn:call_finish(result)
+            if err or not ret or ret:n_children() < 1 then return end
+            callback(ret:get_child_value(0):get_variant())
+        end
+    )
 end
 
-function playerctl:metadata_cb(player, metadata)
-    local data = metadata.value
-    self.players[player].artist = data["xesam:artist"] ~= nil and data["xesam:artist"][1] or ""
-    self.players[player].title = data["xesam:title"] or ""
-    self.players[player].length = (data["mpris:length"] or 0) / 10^6
-    self:update(player, false, true)
-end
-
-function playerctl:status_cb(player, status)
-    self.players[player].status = status
-    self:update(player, true)
-end
-
-function playerctl:player_exists(player)
-    for _, lplayer in ipairs(self.manager.players) do
-        if lplayer == player then return true end
-    end
-    return false
+function playerctl:call_player(name, method, params, on_done)
+    if not self.dbus_connection or not name then return end
+    self.dbus_connection:call(
+        name,
+        MPRIS_PATH,
+        MPRIS_PLAYER,
+        method,
+        params,
+        nil,
+        Gio.DBusCallFlags.NO_AUTO_START,
+        CALL_TIMEOUT_MS,
+        nil,
+        function(conn, result)
+            local ok = pcall(conn.call_finish, conn, result)
+            if ok and on_done then
+                on_done()
+            end
+        end
+    )
 end
 
 function playerctl:have_playing()
-    for ilplayer, lplayer in pairs(self.players) do
-        if lplayer.status and lplayer.status == "PLAYING" then
-            return ilplayer
+    for i = #self.order, 1, -1 do
+        local name = self.order[i]
+        local state = self.players[name]
+        if state and state.status == "Playing" then
+            return name
         end
     end
     return nil
 end
 
-function playerctl:playercount()
-    local count = 0
-    for _, _ in pairs(self.players) do
-        count = count + 1
+function playerctl:get_target_player(player)
+    if player and self.players[player] then
+        return player
     end
-    return count
-end
 
-function playerctl:init_data(player)
-    if not player then
-        if not (self.active or self.manager.players[1]) then
-            self.textbox:set_markup('')
-            return
-        else
-            player = self.active or self.manager.players[1]
+    local target = self.active
+    if not target or not self.players[target] then
+        target = self.order[#self.order]
+    end
+    if not target then return nil end
+
+    -- When the active player is paused or stopped, prefer one that is playing
+    local state = self.players[target]
+    if state and state.status ~= "Playing" then
+        local playing = self:have_playing()
+        if playing then
+            return playing
         end
     end
 
-    if not playerctl:player_exists(player) then return end
-
-    if self.players[player] == nil then self.players[player] = {} end
-    self.players[player].status = player.playback_status
-    self.players[player].artist = ''
-    self.players[player].title = ''
-    self.players[player].length = 0
-
-    self:update(player, false, true)
+    return target
 end
 
-function playerctl:update(player, checkactive, norefresh)
-    if checkactive and player and self.active ~= player then
-        self.active = player
-        self:init_data(player)
+function playerctl:refresh_position(name)
+    local state = self.players[name]
+    if not state then return end
+    self:get_property(name, "Position", function(val)
+        if self.players[name] ~= state then return end
+        state.position = (tonumber(val.value) or 0) / 1e6
+        self:render()
+    end)
+end
+
+function playerctl:apply_props(name, state, props)
+    if self.players[name] ~= state then return end
+
+    local need_position = false
+
+    if props.PlaybackStatus then
+        local status = props.PlaybackStatus:get_string() or ""
+        state.status = status
+        if status == "Playing" then
+            self.active = name
+        end
+    end
+
+    if props.Metadata then
+        local artist, title, length, trackid = extract_metadata(props.Metadata)
+        if trackid ~= state.trackid or title ~= state.title then
+            need_position = true
+        end
+        state.artist  = artist
+        state.title   = title
+        state.length  = length
+        state.trackid = trackid
+    end
+
+    if props.Position then
+        state.position = (tonumber(props.Position.value) or 0) / 1e6
+        need_position = false
+    end
+
+    self:render()
+
+    if need_position then
+        self:refresh_position(name)
+    end
+end
+
+function playerctl:add_player(name)
+    if not self.dbus_connection or self.players[name] then return end
+
+    local state = {
+        name     = name,
+        status   = "",
+        artist   = "",
+        title    = "",
+        length   = 0,
+        position = 0,
+        trackid  = nil,
+        subs     = {},
+    }
+    self.players[name] = state
+    table.insert(self.order, name)
+    if not self.active or (self.players[self.active] and self.players[self.active].status ~= "Playing") then
+        self.active = name
+    end
+
+    local sub_props = self.dbus_connection:signal_subscribe(
+        name,
+        DBUS_PROPS_IFACE,
+        "PropertiesChanged",
+        MPRIS_PATH,
+        MPRIS_PLAYER,
+        Gio.DBusSignalFlags.NONE,
+        function(_, _, _, _, _, params)
+            if self.players[name] ~= state then return end
+            if not params or params:n_children() < 2 then return end
+            local changed = unpack_dict(params:get_child_value(1))
+            self:apply_props(name, state, changed)
+        end
+    )
+    if sub_props then table.insert(state.subs, sub_props) end
+
+    local sub_seeked = self.dbus_connection:signal_subscribe(
+        name,
+        MPRIS_PLAYER,
+        "Seeked",
+        MPRIS_PATH,
+        nil,
+        Gio.DBusSignalFlags.NONE,
+        function(_, _, _, _, _, params)
+            if self.players[name] ~= state then return end
+            if not params or params:n_children() < 1 then return end
+            state.position = (tonumber(params:get_child_value(0).value) or 0) / 1e6
+            self:render()
+        end
+    )
+    if sub_seeked then table.insert(state.subs, sub_seeked) end
+
+    self.dbus_connection:call(
+        name,
+        MPRIS_PATH,
+        DBUS_PROPS_IFACE,
+        "GetAll",
+        GLib.Variant("(s)", { MPRIS_PLAYER }),
+        GLib.VariantType("(a{sv})"),
+        Gio.DBusCallFlags.NO_AUTO_START,
+        CALL_TIMEOUT_MS,
+        nil,
+        function(conn, result)
+            local ret, err = conn:call_finish(result)
+            if err or not ret or ret:n_children() < 1 then return end
+            if self.players[name] ~= state then return end
+            local props = unpack_dict(ret:get_child_value(0))
+            self:apply_props(name, state, props)
+            if not props.Position then
+                self:refresh_position(name)
+            end
+        end
+    )
+end
+
+function playerctl:remove_player(name)
+    local state = self.players[name]
+    if not state then return end
+
+    if self.dbus_connection then
+        for _, sub_id in ipairs(state.subs) do
+            self.dbus_connection:signal_unsubscribe(sub_id)
+        end
+    end
+
+    self.players[name] = nil
+    for i, n in ipairs(self.order) do
+        if n == name then
+            table.remove(self.order, i)
+            break
+        end
+    end
+
+    if self.active == name then
+        self.active = self:have_playing() or self.order[#self.order]
+    end
+
+    self:render()
+end
+
+function playerctl:render()
+    local target = self:get_target_player()
+    local state = target and self.players[target]
+
+    if not state then
+        self.statusicon:set_image(beautiful.player_stop)
+        self.textbox:set_markup("")
         return
     end
-    if not player then
-        if not (self.active or self.manager.players[1]) then
-            self.textbox:set_markup('')
-            return
-        else
-            player = self.active or self.manager.players[1]
-        end
-    end
 
-    -- when a player gets paused or stopped show an active player if one exists
-    if self.players[player].status == 'PAUSED' or self.players[player].status == 'STOPPED' then
-        local hplayer = self:have_playing()
-        if hplayer ~= nil then
-            player = hplayer
-        end
-    end
-
-    if not playerctl:player_exists(player) then return end
-
-    if not norefresh then
-        self:get_property(player, {'org.mpris.MediaPlayer2.Player', 'Position'},
-            function(lposition)
-                lposition = lposition.value
-                self.players[player].position = (tonumber(lposition) or 0) / 10^6 ;
-            end
-        )
-        self:get_property(player, {'org.mpris.MediaPlayer2.Player', 'Metadata'},
-            function(metadata)
-                playerctl:metadata_cb(player, metadata)
-            end
-        )
-    end
-
-    local artist = gears.string.xml_escape(self.players[player].artist)
-    local title = gears.string.xml_escape(self.players[player].title)
-    local length = self.players[player].length
-    local position = self.players[player].position
-
-    local separatorartist = (artist == '' or title == '') and '' or shiny.fg(beautiful.highlight, ' / ')
-    local separatorposition = position == 0 and '' or shiny.fg(beautiful.highlight, ' | ')
-    local separatortime = length == 0 and '' or shiny.fg(beautiful.highlight, ' / ')
-    local space = (length == 0 and position == 0 and artist == '' and title == '') and '' or ' '
-
-    if self.players[player].status == nil or self.players[player].status == '' then
-        self.statusicon:set_image(beautiful.player_stop)
-    elseif self.players[player].status == 'PAUSED' then
+    if state.status == "Paused" then
         self.statusicon:set_image(beautiful.player_pause)
-    elseif self.players[player].status == 'PLAYING' then
+    elseif state.status == "Playing" then
         self.statusicon:set_image(beautiful.player_play)
     else
         self.statusicon:set_image(beautiful.player_stop)
     end
 
-    self.textbox:set_markup(space .. artist .. separatorartist .. title .. separatorposition
-        .. self:formattime(position) .. separatortime .. self:formattime(length))
+    local artist   = gears.string.xml_escape(state.artist)
+    local title    = gears.string.xml_escape(state.title)
+    local length   = state.length
+    local position = state.position
+
+    local separatorartist   = (artist == "" or title == "") and "" or shiny.fg(beautiful.highlight, " / ")
+    local separatorposition = (position <= 0) and "" or shiny.fg(beautiful.highlight, " | ")
+    local separatortime     = (length <= 0) and "" or shiny.fg(beautiful.highlight, " / ")
+    local space             = (length <= 0 and position <= 0 and artist == "" and title == "") and "" or " "
+
+    self.textbox:set_markup(
+        space .. artist .. separatorartist .. title .. separatorposition
+        .. self:formattime(position) .. separatortime .. self:formattime(length)
+    )
+end
+
+function playerctl:init_dbus(bus)
+    self.dbus_connection = bus
+
+    self.name_sub_id = bus:signal_subscribe(
+        DBUS_NAME,
+        DBUS_NAME,
+        "NameOwnerChanged",
+        DBUS_PATH,
+        nil,
+        Gio.DBusSignalFlags.NONE,
+        function(_, _, _, _, _, params)
+            if not params or params:n_children() < 3 then return end
+            local name      = params:get_child_value(0):get_string()
+            local new_owner = params:get_child_value(2):get_string()
+            if not name or name:sub(1, #MPRIS_PREFIX) ~= MPRIS_PREFIX then return end
+            if new_owner ~= "" then
+                self:add_player(name)
+            else
+                self:remove_player(name)
+            end
+        end
+    )
+
+    bus:call(
+        DBUS_NAME,
+        DBUS_PATH,
+        DBUS_NAME,
+        "ListNames",
+        nil,
+        GLib.VariantType("(as)"),
+        Gio.DBusCallFlags.NO_AUTO_START,
+        CALL_TIMEOUT_MS,
+        nil,
+        function(conn, result)
+            local ret, err = conn:call_finish(result)
+            if err or not ret or ret:n_children() < 1 then return end
+            local names = ret:get_child_value(0)
+            for i = 0, names:n_children() - 1 do
+                local name = names:get_child_value(i):get_string()
+                if name and name:sub(1, #MPRIS_PREFIX) == MPRIS_PREFIX then
+                    self:add_player(name)
+                end
+            end
+        end
+    )
 end
 
 function playerctl:playpause(player)
-    player = player or self.active or self.manager.players[1]
-    if not player then return end
-    player:play_pause()
+    self:call_player(self:get_target_player(player), "PlayPause")
 end
 
 function playerctl:play(player)
-    player = player or self.active or self.manager.players[1]
-    if not player then return end
-    player:play()
+    self:call_player(self:get_target_player(player), "Play")
 end
 
 function playerctl:pause(player)
-    player = player or self.active or self.manager.players[1]
-    if not player then return end
-    player:pause()
+    self:call_player(self:get_target_player(player), "Pause")
 end
 
 function playerctl:next(player)
-    player = player or self.active or self.manager.players[1]
-    if not player then return end
-    player:next()
+    self:call_player(self:get_target_player(player), "Next")
 end
 
 function playerctl:previous(player)
-    player = player or self.active or self.manager.players[1]
-    if not player then return end
-    player:previous()
-end
-
-function playerctl:seekfw(amount, player)
-    amount = amount or 5
-    player = player or self.active or self.manager.players[1]
-    if not player then return end
-    player:seek(amount * 10^6)
-end
-
-function playerctl:seekbw(amount, player)
-    amount = amount or 5
-    player = player or self.active or self.manager.players[1]
-    if not player then return end
-    player:seek('-' .. amount * 10^6)
+    self:call_player(self:get_target_player(player), "Previous")
 end
 
 function playerctl:stop(player)
-    player = player or self.active or self.manager.players[1]
-    if not player then return end
-    player:stop()
+    self:call_player(self:get_target_player(player), "Stop")
+end
+
+function playerctl:seekfw(amount, player)
+    local target = self:get_target_player(player)
+    local offset = math.floor((amount or 5) * 1e6)
+    self:call_player(target, "Seek", GLib.Variant("(x)", { offset }), function()
+        self:refresh_position(target)
+    end)
+end
+
+function playerctl:seekbw(amount, player)
+    local target = self:get_target_player(player)
+    local offset = -math.floor((amount or 5) * 1e6)
+    self:call_player(target, "Seek", GLib.Variant("(x)", { offset }), function()
+        self:refresh_position(target)
+    end)
 end
 
 function playerctl:new()
-    setmetatable(self, self.mt)
-    self.statusicon = wibox.widget.imagebox(beautiful.player_stop)
-    self.textbox = wibox.widget.textbox()
-    self.Playerctl = lgi.Playerctl
-    self.manager = self.Playerctl.PlayerManager()
-    self.active = nil
-    self.players = {}
+    local instance = setmetatable({
+        statusicon      = wibox.widget.imagebox(beautiful.player_stop),
+        textbox         = wibox.widget.textbox(),
+        dbus_connection = nil,
+        name_sub_id     = nil,
+        active          = nil,
+        players         = {},
+        order           = {},
+    }, playerctl)
 
-    self.dbus_connection = assert(Gio.bus_get_sync(Gio.BusType.SESSION))
+    Gio.bus_get(Gio.BusType.SESSION, nil, function(_, result)
+        local bus, err = Gio.bus_get_finish(result)
+        if not bus then
+            print("playerctl: failed to connect to session bus: " .. tostring(err))
+            return
+        end
+        instance:init_dbus(bus)
+    end)
 
-    local _self = self
-    -- manage existing players on startup
-    for _, name in ipairs(self.manager.player_names) do
-        _self:init_player(name)
-    end
-
-    -- manage new players
-    function self.manager:on_name_appeared(name)
-        _self:init_player(name)
-    end
-
-    self.timer = gears.timer {
+    instance.timer = gears.timer {
         autostart = true,
         timeout   = 1,
         callback  = function()
-            self:update()
+            local target = instance:get_target_player()
+            local state = target and instance.players[target]
+            if state and state.status == "Playing" then
+                instance:refresh_position(target)
+            end
         end
     }
 
     awesome.connect_signal("exit", function()
-        if self.timer then
-            self.timer:stop()
+        if instance.timer then
+            instance.timer:stop()
         end
-        if self.manager then
-            self.manager.on_name_appeared = nil
-            for _, p in ipairs(self.manager.players) do
-                p.on_metadata = nil
-                p.on_playback_status = nil
-                p.on_seeked = nil
-                p.on_exit = nil
+        if instance.dbus_connection then
+            if instance.name_sub_id then
+                instance.dbus_connection:signal_unsubscribe(instance.name_sub_id)
+                instance.name_sub_id = nil
+            end
+            for _, state in pairs(instance.players) do
+                for _, sub_id in ipairs(state.subs) do
+                    instance.dbus_connection:signal_unsubscribe(sub_id)
+                end
             end
         end
-        self.players = {}
-        self.active = nil
+        instance.players = {}
+        instance.order = {}
+        instance.active = nil
     end)
 
     local openbox  = wibox.widget.textbox()
@@ -303,22 +478,24 @@ function playerctl:new()
     openbox:set_markup( shiny.fg(beautiful.highlight, "[ "))
     closebox:set_markup(shiny.fg(beautiful.highlight, " ]"))
 
-    local widgetboxes = {openbox, self.textbox, closebox}
-    for _, widgetbox in ipairs(widgetboxes) do
-        widgetbox:buttons(
-            gears.table.join(
-                awful.button({ }, 1, function() self:playpause() end),
-                awful.button({ }, 3, function() self:next() end),
-                awful.button({ }, 2, function() self:previous() end),
-                awful.button({ }, 4, function() self:seekbw(1) end),
-                awful.button({ }, 5, function() self:seekfw(1) end)
-            )
+    instance.widget = wibox.widget {
+        layout = wibox.layout.fixed.horizontal,
+        openbox,
+        instance.statusicon,
+        instance.textbox,
+        closebox,
+    }
+    instance.widget:buttons(
+        gears.table.join(
+            awful.button({}, 1, function() instance:playpause() end),
+            awful.button({}, 2, function() instance:previous() end),
+            awful.button({}, 3, function() instance:next() end),
+            awful.button({}, 4, function() instance:seekbw(1) end),
+            awful.button({}, 5, function() instance:seekfw(1) end)
         )
-    end
+    )
 
-
-    self.widget = {layout = wibox.layout.fixed.horizontal, openbox, self.statusicon, self.textbox, closebox}
-    return self
+    return instance
 end
 
 return setmetatable({}, { __call = function(_, ...) return playerctl:new(...) end })
