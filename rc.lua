@@ -28,9 +28,7 @@ local sscreen         = require("shiny.screen")
 local topapps         = require("shiny.topapps")
 local keepaspectratio = require("shiny.keepaspectratio")
 local teardrop        = require("teardrop")
--- Enable hotkeys help widget for VIM and other apps
--- when client with a matching name is opened:
-require("awful.hotkeys_popup.keys")
+local hotkeys_popup   = require("awful.hotkeys_popup")
 
 -- {{{ Error handling & notifications
 naughty.connect_signal("request::display_error", function(message, startup)
@@ -91,6 +89,37 @@ tag.connect_signal("request::default_layouts", function()
 end)
 -- }}}
 
+-- Setup the menu/launcher with an "s" instead of AwesomeWM's "a".
+-- Same blocky style as beautiful.theme_assets.gen_awesome_name (the "s" letter
+-- is letter 3 in the "awesome" wordmark): a square filled with `fg`, with two
+-- thin horizontal cuts in `bg` at y=1/3 (right two-thirds) and y=2/3 (left
+-- two-thirds).
+do
+    local cairo = require("lgi").cairo
+    local size = beautiful.menu_height
+    local fg   = beautiful.wallpaper_logo_color or beautiful.fg_focus
+    local bg   = beautiful.wibar_bg or beautiful.bg_normal
+
+    local img = cairo.ImageSurface(cairo.Format.ARGB32, size, size)
+    local cr  = cairo.Context(img)
+    cr:set_line_width(size / 18)
+
+    cr:set_source(gears.color(fg))
+    cr:rectangle(0, 0, size, size)
+    cr:fill()
+
+    if bg then
+        cr:set_source(gears.color(bg))
+    else
+        cr:set_operator(cairo.Operator.CLEAR)
+    end
+    cr:move_to(size/3, size/3); cr:rel_line_to(size*2/3, 0); cr:stroke()
+    cr:move_to(0, size*2/3);    cr:rel_line_to(size*2/3, 0); cr:stroke()
+    cr:set_operator(cairo.Operator.OVER)
+
+    beautiful.awesome_icon = img
+end
+
 -- lock the screen after 15 minutes
 awesome.set_idle_timeout("auto-lock", 900, function()
     playerctl:pause()
@@ -121,7 +150,7 @@ end
 -- Create a launcher widget and a main menu
 myawesomemenu = {
    {"hotkeys", function() return false, hotkeys_popup.show_help end},
-   {"manual", terminal .. " -e man awesome"},
+   {"manual", terminal .. " -e man somewm"},
    {"edit config", editor_cmd .. " " .. awesome.conffile},
    {"restart", awesome.restart},
    {"quit", function() awesome.quit() end}
@@ -129,7 +158,7 @@ myawesomemenu = {
 
 mymainmenu = awful.menu({
     items = {
-        {"awesome", myawesomemenu, beautiful.awesome_icon},
+        {"somewm", myawesomemenu, beautiful.awesome_icon},
         {"open terminal", terminal}
     }
 })
