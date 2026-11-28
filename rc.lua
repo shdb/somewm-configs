@@ -12,7 +12,6 @@ require("lockscreen").init()
 local naughty         = require("naughty")
 local ruled           = require("ruled")
 local menubar         = require("menubar")
-local hotkeys_popup   = require("awful.hotkeys_popup").widget
 --local xrandr          = require("xrandr")
 local shiny           = require("shiny")
 local playerctl       = require("shiny.playerctl")()
@@ -29,6 +28,8 @@ local topapps         = require("shiny.topapps")
 local keepaspectratio = require("shiny.keepaspectratio")
 local teardrop        = require("teardrop")
 local hotkeys_popup   = require("awful.hotkeys_popup")
+hotkeys_popup.widget.labels.Mod5 = "Alt Gr"
+hotkeys_popup.widget.modifier_sort_order["Alt Gr"] = 5
 
 -- {{{ Error handling & notifications
 naughty.connect_signal("request::display_error", function(message, startup)
@@ -339,18 +340,17 @@ awful.screen.connect_for_each_screen(function(s)
 end)
 -- }}}
 
--- {{{ Mouse bindings
-root.buttons(gears.table.join(
+-- Mouse bindings
+awful.mouse.append_global_mousebindings({
     awful.button({ctrl, alt}, 4, function() volume.up() end),
     awful.button({ctrl, alt}, 5, function() volume.down() end),
     awful.button({}, 3, function () mymainmenu:toggle() end),
     awful.button({}, 4, awful.tag.viewnext),
     awful.button({}, 5, awful.tag.viewprev)
-))
--- }}}
+})
 
 -- {{{ Key bindings
-globalkeys = gears.table.join(
+awful.keyboard.append_global_keybindings({
     awful.key({modkey}, "s", hotkeys_popup.show_help,
               {description="show help", group="awesome"}),
     awful.key({modkey}, "h", awful.tag.viewprev,
@@ -519,144 +519,170 @@ globalkeys = gears.table.join(
             client.focus = c
         end,
         {description = "put the client on all tags with clients", group = "tag"})
-)
+})
 
-clientkeys = gears.table.join(
-    awful.key({modkey}, "f",
-        function (c)
-            c.fullscreen = not c.fullscreen
-            c:raise()
+client.connect_signal("request::default_keybindings", function()
+    awful.keyboard.append_client_keybindings({
+        awful.key({modkey}, "f",
+            function (c)
+                c.fullscreen = not c.fullscreen
+                c:raise()
+            end,
+            {description = "toggle fullscreen", group = "client"}),
+        awful.key({modkey}, "c", function (c) c:kill() end,
+                  {description = "close", group = "client"}),
+        awful.key({modkey, ctrl}, "space",  function (c) c.floating = not c.floating end,
+                  {description = "toggle floating", group = "client"}),
+        awful.key({modkey, ctrl}, "Return", function (c) c:swap(awful.client.visible(c.screen)[1]) end,
+                  {description = "move to master", group = "client"}),
+        awful.key({modkey}, "o", function (c) c:move_to_screen() end,
+                  {description = "move to screen", group = "client"}),
+        awful.key({modkey}, "t", function (c) c.ontop = not c.ontop end,
+                  {description = "toggle keep on top", group = "client"}),
+    --    awful.key({modkey, alt, ctrl}, "k", function() keyboard.toggle() end,
+    --              {description = "toggle keyboard layout", group = "screen"}),
+        awful.key({modkey}, "i",
+            function (c)
+                -- The client currently has the input focus, so it cannot be
+                -- minimized, since minimized clients can't have the focus.
+                c.minimized = true
+            end ,
+            {description = "minimize", group = "client"}),
+        awful.key({modkey}, "m",
+            function (c)
+                c.maximized = not c.maximized
+                c:raise()
+            end ,
+            {description = "(un)maximize", group = "client"}),
+        awful.key({modkey, ctrl}, "m",
+            function (c)
+                c.maximized_vertical = not c.maximized_vertical
+                c:raise()
+            end ,
+            {description = "(un)maximize vertically", group = "client"}),
+        awful.key({modkey, shift}, "m",
+            function (c)
+                c.maximized_horizontal = not c.maximized_horizontal
+                c:raise()
+            end ,
+            {description = "(un)maximize horizontally", group = "client"}),
+
+        awful.key({modkey, ctrl}, "t",
+            function(c)
+                if topapps[c.class] then
+                    topapps[c.class] = not topapps[c.class]
+                    c.ontop = topapps[c.class]
+                else
+                    c.ontop = not c.ontop
+                end
+            end),
+        awful.key({modkey, alt, ctrl}, "i",
+            function(c)
+                local string = ""
+                if c.class then
+                    string = string .. shiny.bold("Class: ") .. c.class .. "\n"
+                end
+                if c.instance then
+                    string = string .. shiny.bold("Instance: ") .. c.instance .. "\n"
+                end
+                if c.name then
+                    string = string .. shiny.bold("Name: ") .. c.name .. "\n"
+                end
+                if c.role then
+                    string = string .. shiny.bold("Role: ") .. c.role
+                end
+                naughty.notification {
+                    title   = "Client Info",
+                    message = string,
+                }
+            end),
+
+    })
+end)
+
+-- tag (numrow)
+--
+-- These bindings work as four Mod variants:
+--   Mod+N            view only this tag
+--   Mod+Ctrl+N       toggle viewing this tag (multi-tag view)
+--   Mod+Shift+N      move focused client to this tag
+--   Mod+Ctrl+Shift+N toggle focused client on this tag (one client, many tags)
+awful.keyboard.append_global_keybindings({
+    awful.key {
+        modifiers   = { modkey },
+        keygroup    = "numrow",
+        description = "only view tag",
+        group       = "tag",
+        on_press    = function(index)
+            local screen = awful.screen.focused()
+            local tag = screen.tags[index]
+            if tag then
+                tag:view_only()
+            end
         end,
-        {description = "toggle fullscreen", group = "client"}),
-    awful.key({modkey}, "c", function (c) c:kill() end,
-              {description = "close", group = "client"}),
-    awful.key({modkey, ctrl}, "space",  function (c) c.floating = not c.floating end,
-              {description = "toggle floating", group = "client"}),
-    awful.key({modkey, ctrl}, "Return", function (c) c:swap(awful.client.visible(c.screen)[1]) end,
-              {description = "move to master", group = "client"}),
-    awful.key({modkey}, "o", function (c) c:move_to_screen() end,
-              {description = "move to screen", group = "client"}),
-    awful.key({modkey}, "t", function (c) c.ontop = not c.ontop end,
-              {description = "toggle keep on top", group = "client"}),
---    awful.key({modkey, alt, ctrl}, "k", function() keyboard.toggle() end,
---              {description = "toggle keyboard layout", group = "screen"}),
-    awful.key({modkey}, "i",
-        function (c)
-            -- The client currently has the input focus, so it cannot be
-            -- minimized, since minimized clients can't have the focus.
-            c.minimized = true
-        end ,
-        {description = "minimize", group = "client"}),
-    awful.key({modkey}, "m",
-        function (c)
-            c.maximized = not c.maximized
-            c:raise()
-        end ,
-        {description = "(un)maximize", group = "client"}),
-    awful.key({modkey, ctrl}, "m",
-        function (c)
-            c.maximized_vertical = not c.maximized_vertical
-            c:raise()
-        end ,
-        {description = "(un)maximize vertically", group = "client"}),
-    awful.key({modkey, shift}, "m",
-        function (c)
-            c.maximized_horizontal = not c.maximized_horizontal
-            c:raise()
-        end ,
-        {description = "(un)maximize horizontally", group = "client"}),
-
-    awful.key({modkey, ctrl}, "t",
-        function(c)
-            if topapps[c.class] then
-                topapps[c.class] = not topapps[c.class]
-                c.ontop = topapps[c.class]
-            else
-                c.ontop = not c.ontop
+    },
+    awful.key {
+        modifiers   = { modkey, "Control" },
+        keygroup    = "numrow",
+        description = "toggle tag",
+        group       = "tag",
+        on_press    = function(index)
+            local screen = awful.screen.focused()
+            local tag = screen.tags[index]
+            if tag then
+                awful.tag.viewtoggle(tag)
             end
+        end,
+    },
+    awful.key {
+        modifiers   = { modkey, "Shift" },
+        keygroup    = "numrow",
+        description = "move focused client to tag",
+        group       = "tag",
+        on_press    = function(index)
+            if client.focus then
+                local tag = client.focus.screen.tags[index]
+                if tag then
+                    client.focus:move_to_tag(tag)
+                end
+            end
+        end,
+    },
+    awful.key {
+        modifiers   = { modkey, "Control", "Shift" },
+        keygroup    = "numrow",
+        description = "toggle focused client on tag",
+        group       = "tag",
+        on_press    = function(index)
+            if client.focus then
+                local tag = client.focus.screen.tags[index]
+                if tag then
+                    client.focus:toggle_tag(tag)
+                end
+            end
+        end,
+    },
+})
+
+client.connect_signal("request::default_mousebindings", function()
+    awful.mouse.append_client_mousebindings({
+        awful.button({ }, 1, function(c)
+            c:activate { context = "mouse_click" }
         end),
-    awful.key({modkey, alt, ctrl}, "i",
-        function(c)
-            local string = ""
-            if c.class then
-                string = string .. shiny.bold("Class: ") .. c.class .. "\n"
-            end
-            if c.instance then
-                string = string .. shiny.bold("Instance: ") .. c.instance .. "\n"
-            end
-            if c.name then
-                string = string .. shiny.bold("Name: ") .. c.name .. "\n"
-            end
-            if c.role then
-                string = string .. shiny.bold("Role: ") .. c.role
-            end
-            naughty.notification {
-                title   = "Client Info",
-                message = string,
-            }
-        end)
-)
-
--- Bind all key numbers to tags.
--- Be careful: we use keycodes to make it work on any keyboard layout.
--- This should map on the top row of your keyboard, usually 1 to 9.
-for i = 1, 9 do
-    globalkeys = gears.table.join(globalkeys,
-        -- View tag only.
-        awful.key({modkey}, "#" .. i + 9,
-                  function ()
-                        local screen = awful.screen.focused()
-                        local tag = screen.tags[i]
-                        if tag then
-                           tag:view_only()
-                        end
-                  end,
-                  {description = "view tag #"..i, group = "tag"}),
-        -- Toggle tag display.
-        awful.key({modkey, ctrl}, "#" .. i + 9,
-                  function ()
-                      local screen = awful.screen.focused()
-                      local tag = screen.tags[i]
-                      if tag then
-                         awful.tag.viewtoggle(tag)
-                      end
-                  end,
-                  {description = "toggle tag #" .. i, group = "tag"}),
-        -- Move client to tag.
-        awful.key({modkey, shift}, "#" .. i + 9,
-                  function ()
-                      if client.focus then
-                          local tag = client.focus.screen.tags[i]
-                          if tag then
-                              client.focus:move_to_tag(tag)
-                          end
-                     end
-                  end,
-                  {description = "move focused client to tag #"..i, group = "tag"}),
-        -- Toggle tag on focused client.
-        awful.key({modkey, ctrl, shift}, "#" .. i + 9,
-                  function ()
-                      if client.focus then
-                          local tag = client.focus.screen.tags[i]
-                          if tag then
-                              client.focus:toggle_tag(tag)
-                          end
-                      end
-                  end,
-                  {description = "toggle focused client on tag #" .. i, group = "tag"})
-    )
-end
-
-clientbuttons = gears.table.join(
-    awful.button({}, 1, function (c) client.focus = c; c:raise() end),
-    awful.button({modkey}, 1, awful.mouse.client.move),
-    awful.button({modkey}, 3, awful.mouse.client.resize),
-    awful.button({ctrl, alt}, 4, function() volume.up() end),
-    awful.button({ctrl, alt}, 5, function() volume.down() end))
-
--- Set keys
-root.keys(globalkeys)
--- }}}
+        awful.button({ modkey }, 1, function(c)
+            c:activate { context = "mouse_click", action = "mouse_move" }
+        end),
+        awful.button({ modkey }, 3, function(c)
+            c:activate { context = "mouse_click", action = "mouse_resize" }
+        end),
+        awful.button({ctrl, alt}, 4, function()
+            volume.up()
+        end),
+        awful.button({ctrl, alt}, 5, function()
+            volume.down()
+        end),
+    })
+end)
 
 -- {{{ Rules
 -- Rules to apply to new clients.
@@ -670,8 +696,8 @@ ruled.client.connect_signal("request::rules", function()
             border_color = beautiful.border_normal,
             focus = awful.client.focus.filter,
             raise = true,
-            keys = clientkeys,
-            buttons = clientbuttons,
+            --keys = clientkeys,
+            --buttons = clientbuttons,
             screen = awful.screen.preferred,
             placement = awful.placement.no_overlap+awful.placement.no_offscreen
         }
