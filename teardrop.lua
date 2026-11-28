@@ -6,135 +6,152 @@
 --   * http://sam.zoy.org/wtfpl/COPYING
 -- modified by shdb
 ----------------------------------------------------------------
--- To use this module add:
---   require("teardrop")
--- to the top of your rc.lua, and call it from a keybinding:
---   teardrop(prog, vert, horiz, width, height, sticky, screen)
+-- Usage:
+--   local teardrop = require("teardrop")
+--   teardrop(prog, displacement, vert, horiz, width, height, sticky, screen)
 --
 -- Parameters:
---   prog   - Program to run; "urxvt", "gmrun", "thunderbird"
---   vert   - Vertical; "bottom", "center" or "top" (default)
---   horiz  - Horizontal; "left", "right" or "center" (default)
---   width  - Width in absolute pixels, or width percentage
---            when <= 1 (1 (100% of the screen) by default)
---   height - Height in absolute pixels, or height percentage
---            when <= 1 (0.25 (25% of the screen) by default)
---   sticky - Visible on all tags, true by default
---   screen - Screen (optional), mouse.screen by default
+--   prog         - Program to run; e.g. "kitty -1"
+--   displacement - Offset in pixels (0 by default)
+--   vert         - Vertical; "bottom", "center" or "top" (default)
+--   horiz        - Horizontal; "left", "right" or "center" (default)
+--   width        - Width in absolute pixels, or width fraction when <= 1 (1 by default)
+--   height       - Height in absolute pixels, or height fraction when <= 1 (0.21 by default)
+--   sticky       - Visible on all tags, true by default
+--   screen       - Screen (optional), focused/mouse screen by default
 ----------------------------------------------------------------
 
--- Grab environment
-local pairs = pairs
-local awful = require("awful")
+local awful     = require("awful")
 local beautiful = require("beautiful")
-local setmetatable = setmetatable
-local math = math
+
 local capi = {
-    mouse = mouse,
+    mouse  = mouse,
     client = client,
-    screen = screen
+    screen = screen,
 }
 
--- Teardrop: Drop-down applications manager for the awesome window manager
-module("teardrop")
-
+local teardrop = {}
 local dropdown = {}
+local pending  = {}
 
--- Create a new window for the drop-down application when it doesn't
--- exist, or toggle between hidden and visible states when it does
-function toggle(prog, displacement, vert, horiz, width, height, sticky, screen)
-    local displacement = displacement or 0
-    local vert         = vert         or "top"     -- top, bottom or center
-    local horiz        = horiz        or "center"  -- left, right or center
-    local width        = width        or 1
-    local height       = height       or 0.21
-    local sticky       = sticky       or true
-    local screen       = screen       or capi.mouse.screen
+local function place_client(c, s, displacement, vert, horiz, width, height)
+    local screengeom = s.workarea
+    local bw = beautiful.border_width or 0
 
-    local function removefromtags(c)
-        local ctags = c:tags()
-        for i, t in pairs(ctags) do
-            ctags[i] = nil
-        end
-        c:tags(ctags)
+    local w = width <= 1
+        and math.floor(screengeom.width * width - 2 * bw + 0.5)
+        or width
+    local h = height <= 1
+        and math.floor(screengeom.height * height - 2 * bw + 0.5)
+        or height
+
+    local x
+    if horiz == "left" then
+        x = screengeom.x + displacement
+    elseif horiz == "right" then
+        x = screengeom.x + screengeom.width - w - 2 * bw + displacement
+    else
+        x = screengeom.x + math.floor((screengeom.width - (w + 2 * bw)) / 2 + 0.5)
     end
+
+    local y
+    if vert == "bottom" then
+        y = screengeom.y + screengeom.height - h - 2 * bw - displacement
+    elseif vert == "center" then
+        y = screengeom.y + math.floor((screengeom.height - (h + 2 * bw)) / 2 + 0.5)
+    else
+        y = screengeom.y + displacement
+    end
+
+    c:geometry({ x = x, y = y, width = w, height = h })
+end
+
+function teardrop.toggle(prog, displacement, vert, horiz, width, height, sticky, scr)
+    displacement = displacement or 0
+    vert         = vert         or "top"
+    horiz        = horiz        or "center"
+    width        = width        or 1
+    height       = height       or 0.21
+    if sticky == nil then sticky = true end
+
+    local s = scr and capi.screen[scr] or awful.screen.focused() or capi.mouse.screen
+    if not s or not s.valid then return end
 
     if not dropdown[prog] then
         dropdown[prog] = {}
+        pending[prog]  = {}
 
-        -- Add unmanage signal for teardrop programs
-        capi.client.connect_signal("request::unmanage", function (c)
-            for scr, cl in pairs(dropdown[prog]) do
+        capi.client.connect_signal("request::unmanage", function(c)
+            for k, cl in pairs(dropdown[prog]) do
                 if cl == c then
-                    dropdown[prog][scr] = nil
+                    dropdown[prog][k] = nil
                 end
             end
         end)
     end
 
-    if not dropdown[prog][screen] then
-        spawnw = function (c)
+    local existing = dropdown[prog][s]
+    if existing and not existing.valid then
+        dropdown[prog][s] = nil
+        existing = nil
+    end
+
+    if not existing then
+        if pending[prog][s] then return end
+
+        local spawnw
+        spawnw = function(c)
             capi.client.disconnect_signal("request::manage", spawnw)
-            removefromtags(c)
-            dropdown[prog][screen] = c
+            pending[prog][s] = nil
+            dropdown[prog][s] = c
 
-            -- Teardrop clients are floaters
-            c.floating = true
+            c.floating     = true
             c.border_width = beautiful.border_width
-
-            -- Client geometry and placement
-            local screengeom = capi.screen[screen].workarea
-
-            if width  <= 1 then width  = math.floor(screengeom.width  * width  - 2 * beautiful.border_width + 0.5) end
-            if height <= 1 then height = math.floor(screengeom.height * height + 0.5) end
-
-            if     horiz == "left"  then x = displacement
-            elseif horiz == "right" then x = screengeom.width - width + displacement - 2 * beautiful.border_width
-            else   x = (screengeom.width - (width + 2 * beautiful.border_width))/2 end
-
-            if     vert == "bottom" then y = screengeom.height - height - displacement + beautiful.titlebar_height - beautiful.border_width
-            elseif vert == "center" then y = (screengeom.height - height + beautiful.titlebar_height + 2 * beautiful.border_width)/2
-            else   y = beautiful.titlebar_height + displacement end
-
-            -- Client properties
-            c:geometry({ x = x, y = y, width = width, height = height })
-            c.ontop = true
-            c.above = true
+            c.ontop        = true
+            c.above        = true
             c.skip_taskbar = true
-            if sticky then c.sticky = true end
+            c.sticky       = sticky
             if c.titlebar then awful.titlebar.hide(c) end
 
-            c:move_to_tag(capi.screen[screen].selected_tag)
+            if s.selected_tag then
+                c:move_to_tag(s.selected_tag)
+            end
+            place_client(c, s, displacement, vert, horiz, width, height)
+
             c:raise()
-            capi.client.focus = c
+            c:activate { context = "teardrop", raise = true }
         end
 
-        -- Add manage signal and spawn the program
+        pending[prog][s] = spawnw
         capi.client.connect_signal("request::manage", spawnw)
-        awful.spawn(prog, false)
-    else
-        -- Get a running client
-        c = dropdown[prog][screen]
 
-        -- Switch the client to the current workspace
-        if c:isvisible() == false then
-            c.hidden = true;
-            c:move_to_tag(capi.screen[screen].selected_tag)
+        local pid = awful.spawn(prog, false)
+        if type(pid) == "string" then
+            capi.client.disconnect_signal("request::manage", spawnw)
+            pending[prog][s] = nil
         end
+    else
+        local c = existing
 
-        -- Focus and raise if hidden
-        if c.hidden then
-            -- Make sure it is centered
-            --if vert  == "center" then awful.placement.center_vertical(c)   end
-            --if horiz == "center" then awful.placement.center_horizontal(c) end
+        if c.hidden or not c:isvisible() then
+            if s.selected_tag then
+                c:move_to_tag(s.selected_tag)
+            end
+            place_client(c, s, displacement, vert, horiz, width, height)
             c.hidden = false
             c:raise()
-            capi.client.focus = c
-        else -- Hide and detach tags if not
+            c:activate { context = "teardrop", raise = true }
+        else
             c.hidden = true
+            if not sticky then
+                c:tags({})
+            end
         end
-        removefromtags(c)
     end
 end
 
-setmetatable(_M, { __call = function(_, ...) return toggle(...) end })
+return setmetatable(teardrop, {
+    __call = function(_, ...)
+        return teardrop.toggle(...)
+    end,
+})
