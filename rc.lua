@@ -64,8 +64,21 @@ ctrl   = "Control"
 shift  = "Shift"
 altgr  = "Mod5"
 
+local function get_hostname()
+    local f = io.open("/proc/sys/kernel/hostname", "r")
+    if not f then return nil end
+    local name = f:read("*l")
+    f:close()
+    return name
+end
+
+local hostname = awesome.hostname or get_hostname()
+
 -- eu keyboard layout
 awful.input.xkb_layout = "eu"
+if hostname ~= "vhaeraun" then
+    awful.input.xkb_options = "caps:swapescape"
+end
 
 -- Table of layouts to cover with awful.layout.inc, order matters.
 tag.connect_signal("request::default_layouts", function()
@@ -225,16 +238,6 @@ local tasklist_buttons = gears.table.join(
 screen.connect_signal("request::wallpaper", function(s)
     awful.wallpaper { screen = s, bg = "#000000" }
 end)
-
-local function get_hostname()
-    local f = io.open("/proc/sys/kernel/hostname", "r")
-    if not f then return nil end
-    local name = f:read("*l")
-    f:close()
-    return name
-end
-
-local hostname = awesome.hostname or get_hostname()
 
 if hostname == "vhaeraun" then
     local output_layout = {
