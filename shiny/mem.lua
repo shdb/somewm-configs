@@ -1,53 +1,124 @@
+local shiny     = require("shiny")
 local gears     = require("gears")
 local naughty   = require("naughty")
 local awful     = require("awful")
-local gio       = require('lgi').Gio
-local wibox     = require('wibox')
-local beautiful = require('beautiful')
+local gio       = require("lgi").Gio
+local wibox     = require("wibox")
+local beautiful = require("beautiful")
 
-local infotext = nil
-local total = nil
-local available = nil
+local infotext   = nil
+local mem_total  = nil
+local mem_avail  = nil
+local swap_total = nil
+local swap_free  = nil
+
+local function color_pct(pct, text)
+    if pct >= 80 then
+        return shiny.fg(beautiful.fg_urgent, text)
+    elseif pct >= 50 then
+        return shiny.fg(beautiful.highlight, text)
+    end
+    return text
+end
+
+local function format_title()
+    if not mem_total or not mem_avail or mem_total <= 0 then
+        return shiny.bold("RAM")
+    end
+    local pct = math.max(0, math.min(100, (1 - (mem_avail / mem_total)) * 100))
+    return shiny.bold("RAM: " .. color_pct(pct, string.format("%5.1f%%", pct)))
+end
+
+local function format_meminfo()
+    if not mem_total or not mem_avail or mem_total <= 0 then
+        return "Loading..."
+    end
+
+    local mem_used_gb  = (mem_total - mem_avail) / (1024 * 1024)
+    local mem_total_gb = mem_total / (1024 * 1024)
+    local lines = {
+        string.format("RAM:  %5.2f / %5.2f GB", mem_used_gb, mem_total_gb),
+    }
+
+    if swap_total and swap_total > 0 and swap_free then
+        local swap_used_gb  = (swap_total - swap_free) / (1024 * 1024)
+        local swap_total_gb = swap_total / (1024 * 1024)
+        local swap_pct = math.max(0, math.min(100, (swap_used_gb / swap_total_gb) * 100))
+        table.insert(lines, string.format("Swap: %5.2f / %5.2f GB (%s)",
+            swap_used_gb, swap_total_gb, color_pct(swap_pct, string.format("%4.1f%%", swap_pct))))
+    end
+
+    return table.concat(lines, "\n")
+end
+
+local function refresh_popup()
+    if infotext and not (infotext._private and infotext._private.is_destroyed) then
+        infotext.title = format_title()
+        infotext.message = format_meminfo()
+    end
+end
 
 local function update(wdg)
-    gio.File.new_for_path('/proc/meminfo'):load_contents_async(nil,function(file,task,c)
+    gio.File.new_for_path("/proc/meminfo"):load_contents_async(nil, function(file, task)
         local content = file:load_contents_finish(task)
-        if content then
-            local lines = gears.string.split(content, "\n")
-            local memtot = lines[1]
-            local memav  = lines[3]
-            total = memtot and memtot:match('(%d+)')
-            available = memav and memav:match('(%d+)')
+        if not content then return end
 
-            local tot = tonumber(total)
-            local avail = tonumber(available)
-            if tot and tot > 0 and avail and avail == avail then
-                local percentage = math.max(0, math.min(100, (1 - (avail / tot)) * 100))
-                wdg:set_value(percentage)
+        local parsed = {}
+        for line in content:gmatch("[^\n]+") do
+            local key, val = line:match("^(%w+):%s+(%d+)")
+            if key then
+                parsed[key] = tonumber(val)
             end
+        end
 
+        mem_total  = parsed.MemTotal
+        mem_avail  = parsed.MemAvailable
+        swap_total = parsed.SwapTotal
+        swap_free  = parsed.SwapFree
+
+        if mem_total and mem_total > 0 and mem_avail then
+            local percentage = math.max(0, math.min(100, (1 - (mem_avail / mem_total)) * 100))
+            wdg:set_value(percentage)
+        end
+
+        refresh_popup()
+    end)
+end
+
+local function add_info()
+    if not mem_total or not mem_avail then return end
+    if infotext and not (infotext._private and infotext._private.is_destroyed) then
+        refresh_popup()
+        return
+    end
+
+    local n = naughty.notification {
+        title   = format_title(),
+        message = format_meminfo(),
+        timeout = 0,
+        screen  = awful.screen.focused(),
+        icon    = beautiful.mem,
+    }
+    infotext = n
+    n:connect_signal("destroyed", function()
+        if infotext == n then
+            infotext = nil
         end
     end)
 end
 
-local function add_info(args)
-    if not total or not available then return end
-    local memused = total - available
-    infotext = naughty.notification {
-        message = tonumber(string.format("%.2f", memused / 1024^2)) .. '/' .. tonumber(string.format("%.2f", total / 1024^2)) .. ' GB',
-        timeout = 0,
-        hover_timeout = 0.5,
-        screen = awful.screen.focused(),
-        icon = beautiful.mem,
-    }
+local function remove_info()
+    if infotext then
+        local n = infotext
+        infotext = nil
+        shiny.remove_notify(n)
+    end
 end
 
-local function new(args)
-    local args = args or {}
+local function new()
     local vbar = wibox.widget.progressbar()
     local bar = wibox.widget {
         {
-            --color = beautiful.fg_normal,
             color = {
                 type = "linear",
                 from = { 0, 0 },
@@ -64,18 +135,18 @@ local function new(args)
             widget           = vbar,
         },
         forced_width = 4,
-        direction    = 'east',
+        direction    = "east",
         layout       = wibox.container.rotate,
     }
     local bar_unrotated = wibox.widget {
         {
             vbar,
-            strategy = 'exact',
+            strategy = "exact",
             width    = beautiful.menu_height,
             height   = 4,
             widget   = wibox.container.constraint,
         },
-        valign = 'center',
+        valign = "center",
         widget = wibox.container.place,
     }
 
@@ -95,16 +166,21 @@ local function new(args)
         end
     }
 
-    local boxes = {openbox, memicon, vbar, closebox}
-    for boxCount = 1, #boxes do
-        boxes[boxCount]:connect_signal("mouse::enter", function() add_info() end)
-        boxes[boxCount]:connect_signal("mouse::leave", function() shiny.remove_notify(infotext) end)
+    local widget_normal = wibox.widget {
+        layout = wibox.layout.fixed.horizontal,
+        openbox, memicon, bar, closebox,
+    }
+    local widget_rotated = wibox.widget {
+        layout = wibox.layout.fixed.horizontal,
+        openbox, memicon, bar_unrotated, closebox,
+    }
+
+    for _, w in ipairs({ widget_normal, widget_rotated }) do
+        w:connect_signal("mouse::enter", add_info)
+        w:connect_signal("mouse::leave", remove_info)
     end
 
     update(vbar)
-
-    local widget_normal = {layout = wibox.layout.fixed.horizontal, openbox, memicon, bar, closebox}
-    local widget_rotated = {layout = wibox.layout.fixed.horizontal, openbox, memicon, bar_unrotated, closebox}
 
     return {
         widget = widget_normal,
