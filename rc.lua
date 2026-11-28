@@ -433,11 +433,11 @@ globalkeys = gears.table.join(
     awful.key({}, "XF86AudioLowerVolume", function() volume.down() end),
     awful.key({ctrl, alt}, "k",           function() volume.up() end),
     awful.key({ctrl, alt}, "j",           function() volume.down() end),
-    awful.key({ctrl, altgr}, "k",         function() volume.up() end),
-    awful.key({ctrl, altgr}, "j",         function() volume.down() end),
+    awful.key({ctrl, altgr}, "#45",       function() volume.up() end),   -- k
+    awful.key({ctrl, altgr}, "#44",       function() volume.down() end), -- j
     awful.key({}, "XF86AudioMute",        function() volume.toggle() end),
     awful.key({ctrl, alt}, "m",           function() volume.toggle() end),
-    --awful.key({ctrl, altgr}, "m",           function() volume.toggle() end),
+    awful.key({ctrl, altgr}, "#58",         function() volume.toggle() end), -- m
     awful.key({}, "XF86AudioPlay",        function() playerctl:playpause() end),
     awful.key({}, "XF86AudioNext",        function() playerctl:next() end),
     awful.key({}, "XF86AudioPrev",        function() playerctl:previous() end),
@@ -445,15 +445,15 @@ globalkeys = gears.table.join(
     awful.key({ctrl, alt}, "l",           function() playerctl:next() end),
     awful.key({ctrl, alt}, "h",           function() playerctl:previous() end),
     awful.key({ctrl, altgr}, "space",     function() playerctl:playpause() end),
-    awful.key({ctrl, altgr}, "l",         function() playerctl:next() end),
-    awful.key({ctrl, altgr}, "h",         function() playerctl:previous() end),
+    awful.key({ctrl, altgr}, "#46",       function() playerctl:next() end),     -- l
+    awful.key({ctrl, altgr}, "#43",       function() playerctl:previous() end), -- h
     awful.key({modkey, ctrl, alt}, "k",   function() playerctl:seekfw() end),
     awful.key({modkey, ctrl, alt}, "j",   function() playerctl:seekbw() end),
     awful.key({modkey, ctrl, alt}, "l",   function() playerctl:pause(); awesome.lock() end,
         {description = "lock the screen", group = "screen"}),
-    awful.key({modkey, ctrl, altgr}, "k", function() playerctl:seekfw() end),
-    awful.key({modkey, ctrl, altgr}, "j", function() playerctl:seekbw() end),
-    awful.key({modkey, ctrl, altgr}, "l", function() playerctl:pause(); awesome.lock() end,
+    awful.key({modkey, ctrl, altgr}, "#45", function() playerctl:seekfw() end), -- k
+    awful.key({modkey, ctrl, altgr}, "#44", function() playerctl:seekbw() end), -- j
+    awful.key({modkey, ctrl, altgr}, "#46", function() playerctl:pause(); awesome.lock() end, -- l
         {description = "lock the screen", group = "screen"}),
     awful.key({modkey, ctrl, alt}, "s",   function() awful.spawn.with_shell("systemctl suspend-then-hibernate") end,
         {description = "suspend the machine", group = "screen"}),
