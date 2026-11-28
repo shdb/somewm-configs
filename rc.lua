@@ -26,6 +26,7 @@ local binclock        = require("shiny.binclock")()
 local sscreen         = require("shiny.screen")
 local topapps         = require("shiny.topapps")
 local keepaspectratio = require("shiny.keepaspectratio")
+local notifications   = require("shiny.notifications")
 local teardrop        = require("teardrop")
 local hotkeys_popup   = require("awful.hotkeys_popup")
 hotkeys_popup.widget.labels.Mod5 = "Alt Gr"
@@ -41,7 +42,7 @@ naughty.connect_signal("request::display_error", function(message, startup)
 end)
 
 naughty.connect_signal("request::display", function(n)
-    naughty.layout.box { notification = n }
+    notifications { notification = n }
 end)
 -- }}}
 
