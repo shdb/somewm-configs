@@ -7,27 +7,29 @@ local beautiful = require("beautiful")
 
 local calendar   = nil
 local cal_offset = 0
+local hovered    = false
 
 local function add_calendar(inc_offset)
     cal_offset = cal_offset + inc_offset
 
-    local datespec = os.date("*t")
-    datespec = datespec.year * 12 + datespec.month - 1 + cal_offset
-    datespec = (datespec % 12 + 1) .. " " .. math.floor(datespec / 12)
+    local now = os.date("*t")
+    local total_months = now.year * 12 + now.month - 1 + cal_offset
+    local month = tostring(total_months % 12 + 1)
+    local year  = tostring(math.floor(total_months / 12))
 
-    awful.spawn.easy_async_with_shell("cal -mw " .. datespec, function(cal)
+    awful.spawn.easy_async({ "cal", "-mw", month, year }, function(cal)
+        if not hovered then return end
+
         if cal_offset == 0 then -- this month, highlight day and month
-            cal = string.gsub(cal, "(%d +)(" .. tonumber(os.date("%d")) .. ")(%s)", "%1" .. shiny.fg(beautiful.highlight, "%2") .. "%3")
-            cal = string.gsub(cal, "^(%s+)(%w+%s+%d+)", "%1" .. shiny.fg(beautiful.highlight, "%2"))
+            cal = cal:gsub("(%d +)(" .. now.day .. ")(%s)", "%1" .. shiny.fg(beautiful.highlight, "%2") .. "%3", 1)
+            cal = cal:gsub("^(%s+)(%w+%s+%d+)", "%1" .. shiny.fg(beautiful.highlight, "%2"), 1)
         end
 
-        cal = string.gsub(cal, '\n$', '')
+        cal = cal:gsub("\n$", "")
+        local ctext = string.format('<span font_desc="monospace">%s</span>', cal)
 
-        local ctext = string.format('<span font_desc="%s">%s</span>', "monospace", cal)
-        if inc_offset ~= 0 then
-            if calendar then
-                calendar.message = ctext
-            end
+        if calendar then
+            calendar.message = ctext
         else
             calendar = naughty.notification {
                 message = ctext,
@@ -39,11 +41,25 @@ local function add_calendar(inc_offset)
     end)
 end
 
+local function remove_calendar()
+    hovered = false
+    cal_offset = 0
+    if calendar then
+        shiny.remove_notify(calendar)
+        calendar = nil
+    end
+end
+
 local function new(args)
-    local mytextclock = wibox.widget.textclock("%a %d.%m.%Y " .. shiny.fg(beautiful.highlight, "|") .. " %H:%M:%S")
-    mytextclock:set_refresh(1)
-    mytextclock:connect_signal("mouse::enter", function() add_calendar(0) end)
-    mytextclock:connect_signal("mouse::leave", function() shiny.remove_notify(calendar); cal_offset = 0 end)
+    local mytextclock = wibox.widget.textclock(
+        "%a %d.%m.%Y " .. shiny.fg(beautiful.highlight, "|") .. " %H:%M:%S",
+        1
+    )
+    mytextclock:connect_signal("mouse::enter", function()
+        hovered = true
+        add_calendar(0)
+    end)
+    mytextclock:connect_signal("mouse::leave", remove_calendar)
 
     mytextclock:buttons(
         gears.table.join(
@@ -54,13 +70,12 @@ local function new(args)
         )
     )
 
-
     local openbox  = wibox.widget.textbox()
     local closebox = wibox.widget.textbox()
-    openbox:set_markup( shiny.fg(beautiful.highlight, "[ "))
+    openbox:set_markup(shiny.fg(beautiful.highlight, "[ "))
     closebox:set_markup(shiny.fg(beautiful.highlight, " ]"))
 
-    return {layout = wibox.layout.fixed.horizontal, openbox, mytextclock, closebox}
+    return { layout = wibox.layout.fixed.horizontal, openbox, mytextclock, closebox }
 end
 
 return setmetatable({}, { __call = function(_, ...) return new(...) end })
