@@ -192,6 +192,13 @@ menubar.utils.terminal = terminal -- Set the terminal for applications that requ
 -- Create a textclock widget
 -- mytextclock = wibox.widget.textclock()
 
+local systray = wibox.widget.systray()
+local function update_systray_visibility()
+    systray.visible = #systray:get_children() > 0
+end
+awesome.connect_signal("systray::update", update_systray_visibility)
+update_systray_visibility()
+
 -- Create a wibox for each screen and add it
 local taglist_buttons = gears.table.join(
     awful.button({}, 1, function(t) t:view_only() end),
@@ -334,7 +341,7 @@ awful.screen.connect_for_each_screen(function(s)
                 brightness.get_widget(rotated),
                 lanwidget,
                 volume.get_widget(rotated),
-                wibox.widget.systray(),
+                systray,
                 textclock,
                 binclock,
                 s.mylayoutbox,
