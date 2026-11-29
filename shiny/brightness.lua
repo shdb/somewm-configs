@@ -287,7 +287,7 @@ function brightness.update()
         gio.File.new_for_path(sysfs_path .. "brightness"):load_contents_async(nil, function(file, task)
             local content = file:load_contents_finish(task)
             if not content then return end
-            local cur = tonumber(content:gsub("%s+$", ""))
+            local cur = tonumber(content)
             if cur and sysfs_max > 0 then
                 percentage = math.max(0, math.min(100, math.floor(cur / sysfs_max * 100 + 0.5)))
                 vbar:set_value(percentage)
@@ -306,7 +306,7 @@ local function load_sysfs_max()
     gio.File.new_for_path(sysfs_path .. "max_brightness"):load_contents_async(nil, function(file, task)
         local content = file:load_contents_finish(task)
         if not content then return end
-        local max = tonumber(content:gsub("%s+$", ""))
+        local max = tonumber(content)
         if max and max > 0 then
             sysfs_max = max
             brightness.update()
