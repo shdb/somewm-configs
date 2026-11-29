@@ -33,7 +33,7 @@ local function update()
             end
         end
 
-        infobox[s]:set_markup("🖵 " .. ltext)
+        infobox[s]:set_markup("  " .. ltext)
     end
 end
 
