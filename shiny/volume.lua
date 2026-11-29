@@ -1,18 +1,19 @@
-local gears     = require('gears')
+local gears     = require("gears")
+local gstr      = require("gears.string")
 local shiny     = require("shiny")
-local wibox     = require('wibox')
-local awful     = require('awful')
-local beautiful = require('beautiful')
+local naughty   = require("naughty")
+local wibox     = require("wibox")
+local awful     = require("awful")
+local beautiful = require("beautiful")
 
 local statusicon = wibox.widget.imagebox()
 local vbar = wibox.widget.progressbar()
 local bar = wibox.widget {
     {
-        --color            = beautiful.fg_normal,
         color = {
-            type = 'linear',
-            from = {0, 0},
-            to = {10, 0},
+            type = "linear",
+            from = { 0, 0 },
+            to   = { 10, 0 },
             stops = {
                 { 0,   beautiful.fg_normal },
                 { 0.5, beautiful.graph_center },
@@ -25,67 +26,239 @@ local bar = wibox.widget {
         widget           = vbar,
     },
     forced_width = 4,
-    direction    = 'east',
+    direction    = "east",
     layout       = wibox.container.rotate,
 }
 local bar_unrotated = wibox.widget {
     {
         vbar,
-        strategy = 'exact',
+        strategy = "exact",
         width    = beautiful.menu_height,
         height   = 4,
         widget   = wibox.container.constraint,
     },
-    valign = 'center',
+    valign = "center",
     widget = wibox.container.place,
 }
+
+local current_vol  = nil
+local is_muted     = false
+local sink_name    = nil
+local source_name  = nil
+local source_vol   = nil
+local source_muted = false
+local infotext     = nil
 
 local volume = {}
 volume.mt = {}
 
-function volume.update(sleeptime)
-    local cmd = 'wpctl get-volume @DEFAULT_AUDIO_SINK@'
-    if sleeptime ~= nil and sleeptime > 0 then cmd = 'sleep ' .. sleeptime .. '; ' .. cmd end
-    awful.spawn.easy_async_with_shell(cmd, function(stat)
-        local lvol = stat:match("(%d.%d%d)")
-        if lvol then
+local function popup_visible()
+    return infotext ~= nil and not (infotext._private and infotext._private.is_destroyed)
+end
+
+local function parse_wpctl_prop(output, prop)
+    local escaped = prop:gsub("%.", "%%.")
+    return output:match(escaped .. '%s*=%s*"([^"]*)"')
+end
+
+local function parse_node_name(output)
+    local name = parse_wpctl_prop(output, "node.description")
+        or parse_wpctl_prop(output, "node.nick")
+        or parse_wpctl_prop(output, "node.name")
+    if name and name ~= "" then
+        return name
+    end
+    return nil
+end
+
+local function format_title()
+    if not current_vol then
+        return shiny.bold("Volume")
+    end
+    local pct = string.format("%d%%", math.floor(current_vol + 0.5))
+    if is_muted then
+        return shiny.bold("Volume: " .. pct .. " " .. shiny.fg(beautiful.fg_urgent, "[MUTED]"))
+    end
+    return shiny.bold("Volume: " .. shiny.fg(beautiful.highlight, pct))
+end
+
+local function format_volinfo()
+    local rows = {}
+
+    if sink_name then
+        rows[#rows + 1] = { "Output", gstr.xml_escape(sink_name) }
+    end
+
+    if source_name then
+        local src_text = gstr.xml_escape(source_name)
+        if source_muted then
+            src_text = src_text .. " (" .. shiny.fg(beautiful.fg_urgent, "MUTED") .. ")"
+        elseif source_vol then
+            src_text = src_text .. string.format(" (%d%%)", math.floor(source_vol + 0.5))
+        end
+        rows[#rows + 1] = { "Input", src_text }
+    end
+
+    if #rows == 0 then
+        return "Loading..."
+    end
+
+    local max_label = 0
+    for _, row in ipairs(rows) do
+        if #row[1] > max_label then
+            max_label = #row[1]
+        end
+    end
+
+    local lines = {}
+    for _, row in ipairs(rows) do
+        local pad = string.rep(" ", max_label - #row[1])
+        lines[#lines + 1] = row[1] .. ": " .. pad .. row[2]
+    end
+    return table.concat(lines, "\n")
+end
+
+local function refresh_popup()
+    if popup_visible() then
+        infotext.title   = format_title()
+        infotext.message = format_volinfo()
+        infotext.icon    = is_muted and beautiful.muted or beautiful.volume
+    end
+end
+
+local function update_devices()
+    awful.spawn.easy_async(
+        { "wpctl", "inspect", "@DEFAULT_AUDIO_SINK@" },
+        function(stdout, _, _, exitcode)
+            if exitcode ~= 0 or not stdout then return end
+            sink_name = parse_node_name(stdout)
+            refresh_popup()
+        end
+    )
+    awful.spawn.easy_async(
+        { "wpctl", "inspect", "@DEFAULT_AUDIO_SOURCE@" },
+        function(stdout, _, _, exitcode)
+            if exitcode ~= 0 or not stdout then
+                source_name = nil
+                refresh_popup()
+                return
+            end
+            source_name = parse_node_name(stdout)
+            refresh_popup()
+        end
+    )
+    awful.spawn.easy_async(
+        { "wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@" },
+        function(stdout, _, _, exitcode)
+            if exitcode ~= 0 or not stdout then return end
+            local vol = stdout:match("(%d+%.%d+)")
+            if vol then
+                source_vol = tonumber(vol) * 100
+            end
+            source_muted = stdout:match("MUTED") ~= nil
+            refresh_popup()
+        end
+    )
+end
+
+local function add_info()
+    if not current_vol then return end
+    if popup_visible() then
+        refresh_popup()
+        update_devices()
+        return
+    end
+
+    local n = naughty.notification {
+        title   = format_title(),
+        message = format_volinfo(),
+        timeout = 0,
+        screen  = awful.screen.focused(),
+        icon    = is_muted and beautiful.muted or beautiful.volume,
+    }
+    infotext = n
+    n:connect_signal("destroyed", function()
+        if infotext == n then
+            infotext = nil
+        end
+    end)
+
+    update_devices()
+end
+
+local function remove_info()
+    if infotext then
+        local n = infotext
+        infotext = nil
+        shiny.remove_notify(n)
+    end
+end
+
+function volume.update()
+    awful.spawn.easy_async(
+        { "wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@" },
+        function(stat, _, _, exitcode)
+            if exitcode ~= 0 or not stat then return end
+            local lvol = stat:match("(%d+%.%d+)")
+            if not lvol then return end
+
             lvol = tonumber(lvol) * 100
             if lvol > 100 then
                 lvol = volume.set(100)
             end
+            current_vol = lvol
             vbar:set_value(lvol)
-        end
 
-        local mute = stat:match("(MUTED)")
-        if mute and mute == 'MUTED' then
-            statusicon:set_image(beautiful.muted)
-        else
-            statusicon:set_image(beautiful.volume)
+            is_muted = stat:match("MUTED") ~= nil
+            statusicon:set_image(is_muted and beautiful.muted or beautiful.volume)
+
+            refresh_popup()
         end
-    end)
+    )
+
+    if popup_visible() then
+        update_devices()
+    end
 end
 
 function volume.up(amount)
-    amount = amount and amount / 100 or 0.02
-    awful.spawn('wpctl set-volume @DEFAULT_AUDIO_SINK@ ' .. amount .. '+')
-    volume.update(0.2)
+    local delta = amount and (amount / 100) or 0.02
+    awful.spawn.easy_async(
+        { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", string.format("%.2f+", delta) },
+        function(_, _, _, exitcode)
+            if exitcode == 0 then volume.update() end
+        end
+    )
 end
 
 function volume.down(amount)
-    amount = amount and amount / 100 or 0.02
-    awful.spawn('wpctl set-volume @DEFAULT_AUDIO_SINK@ ' .. amount .. '-')
-    volume.update(0.2)
+    local delta = amount and (amount / 100) or 0.02
+    awful.spawn.easy_async(
+        { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", string.format("%.2f-", delta) },
+        function(_, _, _, exitcode)
+            if exitcode == 0 then volume.update() end
+        end
+    )
 end
 
 function volume.set(amount)
-    amount = amount and amount / 100
-    awful.spawn('wpctl set-volume @DEFAULT_AUDIO_SINK@ ' .. amount)
-    return amount
+    local clamped = math.max(0, math.min(100, tonumber(amount) or 0))
+    awful.spawn.easy_async(
+        { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", string.format("%.2f", clamped / 100) },
+        function(_, _, _, exitcode)
+            if exitcode == 0 then volume.update() end
+        end
+    )
+    return clamped
 end
 
 function volume.toggle()
-    awful.spawn('wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle')
-    volume.update(0.2)
+    awful.spawn.easy_async(
+        { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle" },
+        function(_, _, _, exitcode)
+            if exitcode == 0 then volume.update() end
+        end
+    )
 end
 
 function volume.new(o)
@@ -95,15 +268,25 @@ function volume.new(o)
     openbox:set_markup( shiny.fg(beautiful.highlight, "[ "))
     closebox:set_markup(shiny.fg(beautiful.highlight, " ]"))
 
-    local widgetboxes = {openbox, statusicon, bar, bar_unrotated, closebox}
-    for i, widgetbox in ipairs(widgetboxes) do
-        widgetbox:buttons(
-            gears.table.join(
-                awful.button({ }, 1, function() o.toggle() end),
-                awful.button({ }, 4, function() o.up(1) end),
-                awful.button({ }, 5, function() o.down(1) end)
-            )
-        )
+    local buttons = gears.table.join(
+        awful.button({}, 1, function() o.toggle() end),
+        awful.button({}, 4, function() o.up(1) end),
+        awful.button({}, 5, function() o.down(1) end)
+    )
+
+    local widget_normal = wibox.widget {
+        layout = wibox.layout.fixed.horizontal,
+        openbox, statusicon, bar, closebox,
+    }
+    local widget_rotated = wibox.widget {
+        layout = wibox.layout.fixed.horizontal,
+        openbox, statusicon, bar_unrotated, closebox,
+    }
+
+    for _, w in ipairs({ widget_normal, widget_rotated }) do
+        w:buttons(buttons)
+        w:connect_signal("mouse::enter", add_info)
+        w:connect_signal("mouse::leave", remove_info)
     end
 
     gears.timer {
@@ -115,10 +298,11 @@ function volume.new(o)
     }
 
     o.update()
-    o.widget = {layout = wibox.layout.fixed.horizontal, openbox, statusicon, bar, closebox}
-    local widget_rotated = {layout = wibox.layout.fixed.horizontal, openbox, statusicon, bar_unrotated, closebox}
+    update_devices()
+
+    o.widget = widget_normal
     o.get_widget = function(rotated)
-        return rotated and widget_rotated or o.widget
+        return rotated and widget_rotated or widget_normal
     end
     return o
 end
