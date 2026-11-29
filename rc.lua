@@ -65,6 +65,17 @@ ctrl   = "Control"
 shift  = "Shift"
 altgr  = "Mod5"
 
+-- Work around somewm's io.popen wrapper using string.format('%q', cmd),
+-- which double-quotes for `sh -c` and breaks commands containing `$`
+-- (including awful.completion.shell with zsh).
+if io.popen_raw then
+    local popen_raw = io.popen_raw
+    io.popen = function(cmd, mode)
+        local wrapped_cmd = "timeout -s 9 3 sh -c '" .. cmd:gsub("'", "'\\''") .. "'"
+        return popen_raw(wrapped_cmd, mode)
+    end
+end
+
 local function get_hostname()
     local f = io.open("/proc/sys/kernel/hostname", "r")
     if not f then return nil end
