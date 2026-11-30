@@ -28,7 +28,6 @@ require("lockscreen").init()
 -- Notification library
 local naughty         = require("naughty")
 local ruled           = require("ruled")
-local menubar         = require("menubar")
 --local xrandr          = require("xrandr")
 local shiny           = require("shiny")
 local playerctl       = require("shiny.playerctl")()
@@ -74,20 +73,20 @@ end)
 -- Themes define colours, icons, font and wallpapers.
 
 -- This is used later as the default terminal and editor to run.
-terminal = "kitty -1"
-editor = os.getenv("EDITOR") or "nano"
-editor_cmd = terminal .. " -e " .. editor
+local terminal = "kitty -1"
+local editor = os.getenv("EDITOR") or "nano"
+local editor_cmd = terminal .. " -e " .. editor
 
 -- Default modkey.
 -- Usually, Mod4 is the key with a logo between Control and Alt.
 -- If you do not like this or do not have such a key,
 -- I suggest you to remap Mod4 to another key using xmodmap or other tools.
 -- However, you can use another modifier like Mod1, but it may interact with others.
-modkey = "Mod4"
-alt    = "Mod1"
-ctrl   = "Control"
-shift  = "Shift"
-altgr  = "Mod5"
+local modkey = "Mod4"
+local alt    = "Mod1"
+local ctrl   = "Control"
+local shift  = "Shift"
+local altgr  = "Mod5"
 
 -- Work around somewm's io.popen wrapper using string.format('%q', cmd),
 -- which double-quotes for `sh -c` and breaks commands containing `$`
@@ -206,18 +205,12 @@ local myawesomemenu = {
    {"quit", function() awesome.quit() end}
 }
 
-mymainmenu = awful.menu({
+local mymainmenu = awful.menu({
     items = {
         {"somewm", myawesomemenu, beautiful.awesome_icon},
         {"open terminal", terminal}
     }
 })
-
-mylauncher = awful.widget.launcher({image = beautiful.awesome_icon,
-                                    menu = mymainmenu})
-
--- Menubar configuration
-menubar.utils.terminal = terminal -- Set the terminal for applications that require it
 -- }}}
 
 -- Keyboard map indicator and switcher
@@ -446,14 +439,8 @@ awful.keyboard.append_global_keybindings({
     -- Standard program
     awful.key({modkey}, "Return", function () awful.spawn(terminal) end,
               {description = "open a terminal", group = "launcher"}),
-    awful.key({modkey}, "space",
-        function()
-            --if mouse.screen > 1 then
-            --    teardrop("kitty", -15, nil, 0)
-            --else
-                teardrop("kitty -1")
-            --end
-        end),
+    awful.key({modkey}, "space", function() teardrop(terminal) end,
+              {description = "toggle dropdown terminal", group = "launcher"}),
     awful.key({modkey, ctrl}, "r", awesome.restart,
               {description = "reload awesome", group = "awesome"}),
     awful.key({modkey, shift}, "q", awesome.quit,
@@ -504,38 +491,61 @@ awful.keyboard.append_global_keybindings({
     -- Menubar
     -- awful.key({modkey}, "p", function() menubar.show() end,
     --           {description = "show the menubar", group = "launcher"})
-    awful.key({}, "XF86AudioRaiseVolume", function() volume.up() end),
-    awful.key({}, "XF86AudioLowerVolume", function() volume.down() end),
-    awful.key({ctrl, alt}, "k",           function() volume.up() end),
-    awful.key({ctrl, alt}, "j",           function() volume.down() end),
+    awful.key({}, "XF86AudioRaiseVolume", function() volume.up() end,
+        {description = "volume up", group = "media"}),
+    awful.key({}, "XF86AudioLowerVolume", function() volume.down() end,
+        {description = "volume down", group = "media"}),
+    awful.key({ctrl, alt}, "k",           function() volume.up() end,
+        {description = "volume up", group = "media"}),
+    awful.key({ctrl, alt}, "j",           function() volume.down() end,
+        {description = "volume down", group = "media"}),
     awful.key({ctrl, altgr}, "#45",       function() volume.up() end),   -- k
     awful.key({ctrl, altgr}, "#44",       function() volume.down() end), -- j
-    awful.key({}, "XF86AudioMute",        function() volume.toggle() end),
-    awful.key({ctrl, alt}, "m",           function() volume.toggle() end),
-    awful.key({ctrl, altgr}, "#58",         function() volume.toggle() end), -- m
-    awful.key({}, "XF86AudioPlay",        function() playerctl:playpause() end),
-    awful.key({}, "XF86AudioNext",        function() playerctl:next() end),
-    awful.key({}, "XF86AudioPrev",        function() playerctl:previous() end),
-    awful.key({ctrl, alt}, "space",       function() playerctl:playpause() end),
-    awful.key({ctrl, alt}, "l",           function() playerctl:next() end),
-    awful.key({ctrl, alt}, "h",           function() playerctl:previous() end),
+    awful.key({}, "XF86AudioMute",        function() volume.toggle() end,
+        {description = "toggle mute", group = "media"}),
+    awful.key({ctrl, alt}, "m",           function() volume.toggle() end,
+        {description = "toggle mute", group = "media"}),
+    awful.key({ctrl, altgr}, "#58",       function() volume.toggle() end), -- m
+    awful.key({}, "XF86AudioPlay",        function() playerctl:playpause() end,
+        {description = "play / pause", group = "media"}),
+    awful.key({}, "XF86AudioNext",        function() playerctl:next() end,
+        {description = "next track", group = "media"}),
+    awful.key({}, "XF86AudioPrev",        function() playerctl:previous() end,
+        {description = "previous track", group = "media"}),
+    awful.key({ctrl, alt}, "space",       function() playerctl:playpause() end,
+        {description = "play / pause", group = "media"}),
+    awful.key({ctrl, alt}, "l",           function() playerctl:next() end,
+        {description = "next track", group = "media"}),
+    awful.key({ctrl, alt}, "h",           function() playerctl:previous() end,
+        {description = "previous track", group = "media"}),
     awful.key({ctrl, altgr}, "space",     function() playerctl:playpause() end),
     awful.key({ctrl, altgr}, "#46",       function() playerctl:next() end),     -- l
     awful.key({ctrl, altgr}, "#43",       function() playerctl:previous() end), -- h
-    awful.key({modkey, ctrl, alt}, "k",   function() playerctl:seekfw() end),
-    awful.key({modkey, ctrl, alt}, "j",   function() playerctl:seekbw() end),
+    awful.key({modkey, ctrl, alt}, "k",   function() playerctl:seekfw() end,
+        {description = "seek forward", group = "media"}),
+    awful.key({modkey, ctrl, alt}, "j",   function() playerctl:seekbw() end,
+        {description = "seek backward", group = "media"}),
     awful.key({modkey, ctrl, alt}, "l",   function() playerctl:pause(); awesome.lock() end,
         {description = "lock the screen", group = "screen"}),
     awful.key({modkey, ctrl, altgr}, "#45", function() playerctl:seekfw() end), -- k
     awful.key({modkey, ctrl, altgr}, "#44", function() playerctl:seekbw() end), -- j
-    awful.key({modkey, ctrl, altgr}, "#46", function() playerctl:pause(); awesome.lock() end, -- l
-        {description = "lock the screen", group = "screen"}),
-    awful.key({modkey, ctrl, alt}, "s",   function() awful.spawn.with_shell("systemctl suspend-then-hibernate") end,
+    awful.key({modkey, ctrl, altgr}, "#46", function() playerctl:pause(); awesome.lock() end), -- l
+    awful.key({modkey, ctrl, alt}, "s",   function()
+            playerctl:pause()
+            awesome.lock()
+            awful.spawn({ "systemctl", "suspend-then-hibernate" })
+        end,
         {description = "suspend the machine", group = "screen"}),
-    awful.key({modkey, ctrl, alt}, "h",   function() awful.spawn.with_shell("systemctl hibernate") end,
+    awful.key({modkey, ctrl, alt}, "h",   function()
+            playerctl:pause()
+            awesome.lock()
+            awful.spawn({ "systemctl", "hibernate" })
+        end,
         {description = "hibernate the machine", group = "screen"}),
-    awful.key({}, "XF86MonBrightnessDown", function() brightness.adjust(-5) end),
-    awful.key({}, "XF86MonBrightnessUp",   function() brightness.adjust( 5) end),
+    awful.key({}, "XF86MonBrightnessDown", function() brightness.adjust(-5) end,
+        {description = "brightness down", group = "screen"}),
+    awful.key({}, "XF86MonBrightnessUp",   function() brightness.adjust( 5) end,
+        {description = "brightness up", group = "screen"}),
 
     awful.key({modkey, shift, ctrl}, "0",
         function()
@@ -574,7 +584,11 @@ client.connect_signal("request::default_keybindings", function()
                   {description = "close", group = "client"}),
         awful.key({modkey, ctrl}, "space",  function (c) c.floating = not c.floating end,
                   {description = "toggle floating", group = "client"}),
-        awful.key({modkey, ctrl}, "Return", function (c) c:swap(awful.client.visible(c.screen)[1]) end,
+        awful.key({modkey, ctrl}, "Return",
+                  function (c)
+                      local master = awful.client.tiled(c.screen)[1] or awful.client.visible(c.screen)[1]
+                      if master and master ~= c then c:swap(master) end
+                  end,
                   {description = "move to master", group = "client"}),
         awful.key({modkey}, "o", function (c) c:move_to_screen() end,
                   {description = "move to screen", group = "client"}),
@@ -855,9 +869,8 @@ end)
 
 -- Enable sloppy focus, so that focus follows mouse.
 client.connect_signal("mouse::enter", function(c)
-    if awful.layout.get(c.screen) ~= awful.layout.suit.magnifier
-        and awful.client.focus.filter(c) then
-        client.focus = c
+    if awful.layout.get(c.screen) ~= awful.layout.suit.magnifier then
+        c:activate { context = "mouse_enter", raise = false }
     end
 end)
 
