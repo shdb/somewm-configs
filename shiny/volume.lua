@@ -41,13 +41,21 @@ local bar_unrotated = wibox.widget {
     widget = wibox.container.place,
 }
 
-local current_vol  = nil
-local is_muted     = false
-local sink_name    = nil
-local source_name  = nil
-local source_vol   = nil
-local source_muted = false
-local infotext     = nil
+local current_vol   = nil
+local is_muted      = false
+local sink_name     = nil
+local source_name   = nil
+local source_vol    = nil
+local source_muted  = false
+local infotext      = nil
+
+local subscribe_pid  = nil
+local shutting_down  = false
+local pending_sink   = false
+local pending_dev    = false
+local debounce_timer = nil
+local retry_timer    = nil
+local fallback_timer = nil
 
 local volume = {}
 volume.mt = {}
@@ -221,12 +229,92 @@ function volume.update()
     end
 end
 
+local function schedule_refresh(want_sink, want_devices)
+    if want_sink then pending_sink = true end
+    if want_devices then pending_dev = true end
+
+    if not debounce_timer then
+        debounce_timer = gears.timer {
+            timeout     = 0.05,
+            single_shot = true,
+            callback    = function()
+                local do_sink = pending_sink
+                local do_dev  = pending_dev
+                pending_sink  = false
+                pending_dev   = false
+                if do_sink then
+                    volume.update()
+                end
+                if do_dev and not (do_sink and popup_visible()) then
+                    update_devices()
+                end
+            end,
+        }
+    end
+    debounce_timer:again()
+end
+
+local function start_fallback_timer()
+    if fallback_timer then return end
+    fallback_timer = gears.timer {
+        autostart = true,
+        timeout   = 3,
+        callback  = function()
+            volume.update()
+        end,
+    }
+end
+
+local function start_subscribe()
+    if shutting_down or subscribe_pid then return end
+
+    local pid = awful.spawn.with_line_callback(
+        { "env", "LC_ALL=C", "pactl", "subscribe" },
+        {
+            stdout = function(line)
+                if shutting_down or not line then return end
+                local ev, kind = line:match("Event '(%w+)' on (%w+) #")
+                if kind == "sink" then
+                    schedule_refresh(true, ev ~= "change" or popup_visible())
+                elseif kind == "source" then
+                    schedule_refresh(false, true)
+                elseif kind == "server" then
+                    schedule_refresh(true, true)
+                end
+            end,
+            exit = function()
+                subscribe_pid = nil
+                if shutting_down then return end
+                if not retry_timer then
+                    retry_timer = gears.timer {
+                        timeout     = 5,
+                        single_shot = true,
+                        callback    = function()
+                            if shutting_down then return end
+                            start_subscribe()
+                            volume.update()
+                            update_devices()
+                        end,
+                    }
+                end
+                retry_timer:again()
+            end,
+        }
+    )
+
+    if type(pid) == "number" then
+        subscribe_pid = pid
+    else
+        start_fallback_timer()
+    end
+end
+
 function volume.up(amount)
     local delta = amount and (amount / 100) or 0.02
     awful.spawn.easy_async(
         { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", string.format("%.2f+", delta) },
         function(_, _, _, exitcode)
-            if exitcode == 0 then volume.update() end
+            if exitcode == 0 then schedule_refresh(true, false) end
         end
     )
 end
@@ -236,7 +324,7 @@ function volume.down(amount)
     awful.spawn.easy_async(
         { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", string.format("%.2f-", delta) },
         function(_, _, _, exitcode)
-            if exitcode == 0 then volume.update() end
+            if exitcode == 0 then schedule_refresh(true, false) end
         end
     )
 end
@@ -246,7 +334,7 @@ function volume.set(amount)
     awful.spawn.easy_async(
         { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", string.format("%.2f", clamped / 100) },
         function(_, _, _, exitcode)
-            if exitcode == 0 then volume.update() end
+            if exitcode == 0 then schedule_refresh(true, false) end
         end
     )
     return clamped
@@ -256,7 +344,7 @@ function volume.toggle()
     awful.spawn.easy_async(
         { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle" },
         function(_, _, _, exitcode)
-            if exitcode == 0 then volume.update() end
+            if exitcode == 0 then schedule_refresh(true, false) end
         end
     )
 end
@@ -289,14 +377,18 @@ function volume.new(o)
         w:connect_signal("mouse::leave", remove_info)
     end
 
-    gears.timer {
-        autostart = true,
-        timeout   = 3,
-        callback  = function()
-            o.update()
+    awesome.connect_signal("exit", function()
+        shutting_down = true
+        if debounce_timer then debounce_timer:stop() end
+        if retry_timer then retry_timer:stop() end
+        if fallback_timer then fallback_timer:stop() end
+        if subscribe_pid then
+            pcall(awesome.kill, subscribe_pid, 15)
+            subscribe_pid = nil
         end
-    }
+    end)
 
+    start_subscribe()
     o.update()
     update_devices()
 
