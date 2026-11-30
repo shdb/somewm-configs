@@ -185,14 +185,7 @@ local myawesomemenu = {
    {"hotkeys", function() return false, show_hotkeys end},
    {"manual", terminal .. " -e man somewm"},
    {"edit config", editor_cmd .. " " .. awesome.conffile},
-   {"restart", function()
-       return false, function()
-           gears.timer.start_new(0.1, function()
-               awesome.restart()
-               return false
-           end)
-       end
-   end},
+   {"restart", awesome.restart},
    {"quit", function() awesome.quit() end}
 }
 
