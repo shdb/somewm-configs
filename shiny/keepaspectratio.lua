@@ -4,7 +4,7 @@ local client = client
 local awful  = require("awful")
 local gears  = require("gears")
 
-local artable = {}
+local artable = setmetatable({}, { __mode = "k" })
 local keeparclients = {
     ["mpv"]      = true,
     ["Toolkit"]  = true,
@@ -12,22 +12,27 @@ local keeparclients = {
 
 client.disconnect_signal("request::geometry", awful.mouse.resize_handler)
 client.connect_signal("request::geometry", function(c, context, hints)
-    local t = c.screen.selected_tag
+    local t = c.screen and c.screen.selected_tag
     local layout = t and t.layout or nil
 
     if context == "mouse.resize"
+        and hints and hints.width and hints.height
         and (c.floating or layout == awful.layout.suit.floating)
         and (keeparclients[c.class] or keeparclients[c.instance]) then
 
-        hints = gears.table.clone(hints)
-
         if not artable[c] then
             local geo = c:geometry()
-            artable[c] = geo.width / geo.height
+            if geo and geo.width > 0 and geo.height > 0 then
+                artable[c] = geo.width / geo.height
+            end
         end
 
-        hints.width  = gears.math.round(math.min(hints.width, artable[c] * hints.height))
-        hints.height = gears.math.round(math.min(hints.height, hints.width / artable[c]))
+        local ar = artable[c]
+        if ar then
+            hints = gears.table.clone(hints)
+            hints.width  = gears.math.round(math.min(hints.width, ar * hints.height))
+            hints.height = gears.math.round(math.min(hints.height, hints.width / ar))
+        end
     end
 
     return awful.mouse.resize_handler(c, context, hints)
