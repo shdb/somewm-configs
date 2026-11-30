@@ -600,24 +600,24 @@ client.connect_signal("request::default_keybindings", function()
             end),
         awful.key({modkey, alt, ctrl}, "i",
             function(c)
-                local string = ""
-                if c.class then
-                    string = string .. shiny.bold("Class: ") .. c.class .. "\n"
-                end
-                if c.instance then
-                    string = string .. shiny.bold("Instance: ") .. c.instance .. "\n"
-                end
-                if c.name then
-                    string = string .. shiny.bold("Name: ") .. c.name .. "\n"
-                end
-                if c.role then
-                    string = string .. shiny.bold("Role: ") .. c.role
+                local lines = {}
+                local fields = {
+                    { "Class",    c.class },
+                    { "Instance", c.instance },
+                    { "Name",     c.name },
+                    { "Role",     c.role },
+                }
+                for _, field in ipairs(fields) do
+                    if field[2] and field[2] ~= "" then
+                        lines[#lines + 1] = shiny.bold(field[1] .. ": ") .. gears.string.xml_escape(field[2])
+                    end
                 end
                 naughty.notification {
                     title   = "Client Info",
-                    message = string,
+                    message = table.concat(lines, "\n"),
                 }
-            end),
+            end,
+            {description = "show client info", group = "client"}),
 
     })
 end)
