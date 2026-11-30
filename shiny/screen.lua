@@ -3,66 +3,93 @@ local gears     = require("gears")
 local beautiful = require("beautiful")
 local wibox     = require("wibox")
 
-local setmetatable = setmetatable
-local tonumber = tonumber
-local client, screen, string, mouse = client, screen, string, mouse
-local order = { }
-for ls = 1, screen.count() do
-    order[ls] = ls
-end
+-- display active screen
+local order     = {}
+local infobox   = {}
+local containers = {}
+local timer     = nil
 
--- display active scren
-
-local infobox = {}
-for s = 1, screen.count() do
-    infobox[s] = wibox.widget.textbox()
+local function get_infobox(idx)
+    if not infobox[idx] then
+        infobox[idx] = wibox.widget.textbox()
+    end
+    return infobox[idx]
 end
 
 local function update()
-    if screen.count() == 1 then return end
-    for s = 1, screen.count() do
-        local ltext = ""
+    local count = screen.count()
+    local show = count > 1
 
-        for ls = 1, screen.count() do
-            if mouse.screen.index == s and order[mouse.screen.index] == ls then
-                ltext = ltext .. shiny.fg(beautiful.highlight, ls) .. " "
-            elseif order[mouse.screen.index] == ls then
-                ltext = ltext .. shiny.fg(beautiful.fg_focus, ls) .. " "
+    for _, box in pairs(containers) do
+        box.visible = show
+    end
+
+    if not show then return end
+
+    local active = mouse.screen and mouse.screen.index
+    local active_slot = active and (order[active] or active) or nil
+
+    for s = 1, count do
+        local parts = {}
+        for ls = 1, count do
+            if active == s and active_slot == ls then
+                parts[ls] = shiny.fg(beautiful.highlight, ls)
+            elseif active_slot == ls then
+                parts[ls] = shiny.fg(beautiful.fg_focus, ls)
             else
-                ltext = ltext .. ls .. " "
+                parts[ls] = tostring(ls)
             end
         end
 
-        infobox[s]:set_markup("  " .. ltext)
+        get_infobox(s):set_markup("  " .. table.concat(parts, " ") .. " ")
     end
 end
 
-if screen.count() > 1 then
-    gears.timer {
-        autostart = true,
-        timeout   = 1,
-        callback  = function()
-            update()
+local function sync_timer()
+    if screen.count() > 1 then
+        if not timer then
+            timer = gears.timer {
+                autostart = true,
+                timeout   = 1,
+                callback  = update,
+            }
+        elseif not timer.started then
+            timer:start()
         end
-    }
-    client.connect_signal("focus", function(c)
-        update(c)
-    end)
-    client.connect_signal("unfocus", function(c)
-        update(c)
-    end)
+    elseif timer and timer.started then
+        timer:stop()
+    end
+    update()
 end
 
-function new(lsc, lorder)
-    order = lorder
-    if screen.count() == 1 then
-        return infobox[lsc]
+client.connect_signal("focus", update)
+client.connect_signal("unfocus", update)
+screen.connect_signal("added", sync_timer)
+screen.connect_signal("removed", function()
+    gears.timer.delayed_call(sync_timer)
+end)
+sync_timer()
+
+local function new(lsc, lorder)
+    if lorder then
+        order = lorder
     end
-    local openbox = wibox.widget.textbox()
+
+    local openbox  = wibox.widget.textbox()
     local closebox = wibox.widget.textbox()
     openbox:set_markup(shiny.fg(beautiful.highlight, "[ "))
     closebox:set_markup(shiny.fg(beautiful.highlight, "] "))
-    return { layout = wibox.layout.fixed.horizontal, openbox, infobox[lsc], closebox }
+
+    local box = wibox.widget {
+        visible = screen.count() > 1,
+        layout  = wibox.layout.fixed.horizontal,
+        openbox,
+        get_infobox(lsc),
+        closebox,
+    }
+    containers[lsc] = box
+    sync_timer()
+    return box
 end
 
 return setmetatable({}, { __call = function(_, ...) return new(...) end })
