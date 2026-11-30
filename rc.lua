@@ -541,26 +541,21 @@ awful.keyboard.append_global_keybindings({
         function()
             local c = client.focus
             if not c then return end
-            local scr = mouse.screen or screen[1]
+            local scr = c.screen or mouse.screen or screen[1]
 
             for _, t in pairs(scr.tags) do
                 local ison = false
-                local clientcount = 0
-
-                for _ in pairs(t:clients()) do
-                    clientcount = clientcount + 1
-                end
+                local clientcount = #t:clients()
 
                 for _, m in pairs(c:tags()) do
-                    if t == m then ison = true end
+                    if t == m then ison = true break end
                 end
 
                 if not ison and clientcount > 0 then
                     c:toggle_tag(t)  -- put it on a tag with other clients
-                elseif ison and clientcount == 1 then
+                elseif ison and clientcount == 1 and #c:tags() > 1 then
                     c:toggle_tag(t)  -- remove it from a tag with no other clients
                 end
-                client.focus = c
             end
             client.focus = c
         end,
