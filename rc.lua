@@ -31,6 +31,13 @@ local teardrop        = require("teardrop")
 local hotkeys_popup   = require("awful.hotkeys_popup")
 hotkeys_popup.widget.labels.Mod5 = "Alt Gr"
 hotkeys_popup.widget.modifier_sort_order["Alt Gr"] = 5
+local hotkeys = hotkeys_popup.widget.new({
+    width  = 2400,
+    height = 900,
+})
+local function show_hotkeys()
+    hotkeys:show_help(nil, awful.screen.focused())
+end
 
 -- {{{ Error handling & notifications
 naughty.connect_signal("request::display_error", function(message, startup)
@@ -173,9 +180,9 @@ end
 -- }}}
 
 -- {{{ Menu
--- Create a launcher widget and a main menu
-myawesomemenu = {
-   {"hotkeys", function() return false, hotkeys_popup.show_help end},
+-- Create a main menu
+local myawesomemenu = {
+   {"hotkeys", function() return false, show_hotkeys end},
    {"manual", terminal .. " -e man somewm"},
    {"edit config", editor_cmd .. " " .. awesome.conffile},
    {"restart", function()
@@ -380,7 +387,7 @@ awful.mouse.append_global_mousebindings({
 
 -- {{{ Key bindings
 awful.keyboard.append_global_keybindings({
-    awful.key({modkey}, "s", hotkeys_popup.show_help,
+    awful.key({modkey}, "s", show_hotkeys,
               {description="show help", group="awesome"}),
     awful.key({modkey}, "h", awful.tag.viewprev,
               {description = "view previous", group = "tag"}),

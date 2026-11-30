@@ -162,6 +162,10 @@ theme.titlebar_maximized_button_normal_active = themes_path .. "shdb/titlebar/ma
 theme.titlebar_maximized_button_focus_inactive  = themes_path .. "shdb/titlebar/maximized_focus_inactive.png"
 theme.titlebar_maximized_button_normal_inactive = themes_path .. "shdb/titlebar/maximized_normal_inactive.png"
 -- }}}
+
+-- {{{ Hotkeys popup
+theme.hotkeys_rows = 30
+-- }}}
 -- }}}
 
 return theme
