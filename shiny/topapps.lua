@@ -1,8 +1,7 @@
--- apps like mplayer should always be ontop
--- mplayer looses the ontop flag when changing from fullscreen to windowed mode.
+-- apps like mpv should always be ontop
+-- mpv looses the ontop flag when changing from fullscreen to windowed mode.
 
-local pairs, screen, mouse, client
-    = pairs, screen, mouse, client
+local pairs, mouse, client = pairs, mouse, client
 
 -- keeps apps on top
 local topapps = {
@@ -14,7 +13,8 @@ local topapps = {
 }
 
 local function update(c)
-    local lscreen = c and c.screen or mouse.screen
+    local lscreen = (c and c.screen) or mouse.screen
+    if not lscreen then return end
     for _, ttag in pairs(lscreen.selected_tags) do
         for _, tclient in pairs(ttag:clients()) do
             if (topapps[tclient.class] or topapps[tclient.instance]) and not tclient.fullscreen then
@@ -25,8 +25,9 @@ local function update(c)
     end
 end
 
-client.connect_signal("focus", function(c) update(c) end)
-client.connect_signal("unfocus", function(c) update(c) end)
-client.connect_signal("request::unmanage", function(c) update(c) end)
+client.connect_signal("focus", update)
+client.connect_signal("unfocus", update)
+client.connect_signal("request::unmanage", update)
+client.connect_signal("property::fullscreen", update)
 
 return topapps

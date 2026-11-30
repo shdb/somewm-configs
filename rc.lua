@@ -591,13 +591,17 @@ client.connect_signal("request::default_keybindings", function()
 
         awful.key({modkey, ctrl}, "t",
             function(c)
-                if topapps[c.class] then
+                if c.class and topapps[c.class] ~= nil then
                     topapps[c.class] = not topapps[c.class]
                     c.ontop = topapps[c.class]
+                elseif c.instance and topapps[c.instance] ~= nil then
+                    topapps[c.instance] = not topapps[c.instance]
+                    c.ontop = topapps[c.instance]
                 else
                     c.ontop = not c.ontop
                 end
-            end),
+            end,
+            {description = "toggle keep on top", group = "client"}),
         awful.key({modkey, alt, ctrl}, "i",
             function(c)
                 local lines = {}
