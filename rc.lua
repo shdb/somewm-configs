@@ -178,7 +178,14 @@ myawesomemenu = {
    {"hotkeys", function() return false, hotkeys_popup.show_help end},
    {"manual", terminal .. " -e man somewm"},
    {"edit config", editor_cmd .. " " .. awesome.conffile},
-   {"restart", awesome.restart},
+   {"restart", function()
+       return false, function()
+           gears.timer.start_new(0.1, function()
+               awesome.restart()
+               return false
+           end)
+       end
+   end},
    {"quit", function() awesome.quit() end}
 }
 
