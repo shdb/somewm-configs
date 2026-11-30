@@ -4,6 +4,23 @@ local awful = require("awful")
 require("awful.autofocus")
 -- Widget and layout library
 local wibox = require("wibox")
+-- Work around somewm 2.1.2 bug #946 (fixed upstream in commit b3bb66a):
+-- hidden drawins with shapes crash in widget_nodes_clear() during lua_close()
+-- after globalconf.L becomes NULL. Drop all Clay widget trees on "exit" while
+-- globalconf.L is still valid.
+do
+    local drawables = setmetatable({}, { __mode = "k" })
+    local orig_new = wibox.drawable.new
+    wibox.drawable.new = function(d, ...)
+        drawables[d] = true
+        return orig_new(d, ...)
+    end
+    awesome.connect_signal("exit", function()
+        for d in pairs(drawables) do
+            pcall(d._clay_nodes, d, nil)
+        end
+    end)
+end
 -- Theme handling library
 local beautiful = require("beautiful")
 beautiful.init(gears.filesystem.get_configuration_dir() .. "themes/shdb/theme.lua")
