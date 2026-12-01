@@ -896,7 +896,7 @@ screen.connect_signal("arrange", function (s)
     local only_one = #s.tiled_clients == 1 -- use tiled_clients so that other floating windows don't affect the count
     -- but iterate over clients instead of tiled_clients as tiled_clients doesn't include maximized windows
     for _, c in pairs(s.clients) do
-        local bw = ((max or only_one) and not c.floating or c.maximized) and 0 or beautiful.border_width
+        local bw = ((max or only_one) and not c.floating or c.maximized or c.fullscreen) and 0 or beautiful.border_width
         if c.border_width ~= bw then
             c.border_width = bw
         end
