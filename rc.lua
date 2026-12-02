@@ -4,6 +4,7 @@ local awful = require("awful")
 require("awful.autofocus")
 -- Widget and layout library
 local wibox = require("wibox")
+
 -- Work around somewm 2.1.2 bug #946 (fixed upstream in commit b3bb66a):
 -- hidden drawins with shapes crash in widget_nodes_clear() during lua_close()
 -- after globalconf.L becomes NULL. Drop all Clay widget trees on "exit" while
@@ -21,6 +22,57 @@ do
         end
     end)
 end
+-- Work around somewm 2.1.2 awful.menu hardcoding submenu attachment to 'right'
+-- without checking screen edges, which sends submenus opened near the right
+-- edge (e.g. systray DBusMenus) off screen.
+do
+    local attachment = require("awful._attachment")
+    local orig_show = awful.menu.show
+    awful.menu.show = function(self, args)
+        orig_show(self, args)
+        if not self.parent or not self.wibox.visible then return end
+
+        local index = gears.table.hasitem(self.parent.child, self)
+        local item = index and self.parent.items[index]
+        if not item then return end
+
+        local pg = self.parent.wibox:geometry()
+        if not pg or pg.width <= 0 then return end
+
+        local ps = self.parent.wibox.screen or awful.screen.focused()
+        local sg = ps.geometry
+        local bw = self.wibox.border_width or 0
+
+        local sub_w, sub_h = 0, 0
+        for _, it in ipairs(self.items) do
+            if (it.width or 0) > sub_w then sub_w = it.width end
+            sub_h = sub_h + (it.height or 0)
+        end
+
+        local fits_right = pg.x + pg.width + sub_w + bw <= sg.x + sg.width
+        local fits_left  = pg.x - sub_w - bw >= sg.x
+        local side
+        if self.parent._attach_side == "left" then
+            side = fits_left and "left" or "right"
+        else
+            side = (not fits_right and fits_left) and "left" or "right"
+        end
+        self._attach_side = side
+
+        local item_y = pg.y
+        for i = 1, index - 1 do
+            item_y = item_y + (self.parent.items[i].height or 0)
+        end
+        local fits_down = item_y + sub_h + bw <= sg.y + sg.height
+        local fits_up   = item_y + (item.height or 0) - sub_h - bw >= sg.y
+        local anchor = (not fits_down and fits_up) and "back" or "front"
+
+        if side ~= "right" or anchor ~= "front" then
+            attachment.next_to(self.wibox, item._background, { side }, { anchor })
+        end
+    end
+end
+
 -- Theme handling library
 local beautiful = require("beautiful")
 beautiful.init(gears.filesystem.get_configuration_dir() .. "themes/shdb/theme.lua")
@@ -113,6 +165,11 @@ local hostname = awesome.hostname or get_hostname()
 awful.input.xkb_layout = "eu"
 if hostname ~= "vhaeraun" then
     awful.input.xkb_options = "caps:swapescape"
+end
+
+-- autostart
+if hostname == "shar" then
+    awful.spawn.once("nm-applet --indicator")
 end
 
 -- Table of layouts to cover with awful.layout.inc, order matters.
@@ -221,6 +278,7 @@ local mymainmenu = awful.menu({
 -- mytextclock = wibox.widget.textclock()
 
 local systray = wibox.widget.systray()
+systray:set_base_size(beautiful.menu_height)
 local function update_systray_visibility()
     systray.visible = #systray:get_children() > 0
 end
