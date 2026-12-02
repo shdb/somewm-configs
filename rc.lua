@@ -965,7 +965,25 @@ client.connect_signal("unfocus", function(c)
     c.border_color = beautiful.border_normal
 --    border_adjust(c, true)
 end)
+
+-- Work around somewm 2.1.2 always rendering maximized (implicitly floating)
+-- windows above tiled windows: unmaximize visible maximized windows on the
+-- same screen when focusing a tiled window. Deferred via delayed_call so
+-- manage handlers (e.g. teardrop) finish setting floating/ontop first.
 client.connect_signal("focus", function(c)
     c.border_color = beautiful.border_focus
+    gears.timer.delayed_call(function()
+        if not c.valid or client.focus ~= c or not c.screen then return end
+        if c.floating or c.maximized or c.maximized_vertical or c.maximized_horizontal
+            or c.fullscreen or c.ontop or c.above or c.skip_taskbar then
+            return
+        end
+        if awful.layout.get(c.screen) == awful.layout.suit.floating then return end
+        for _, other in ipairs(c.screen.clients) do
+            if other ~= c and other.maximized then
+                other.maximized = false
+            end
+        end
+    end)
 end)
 -- }}}
